@@ -238,3 +238,54 @@ Future<img.Image> renderLabel({
     }
   });
 }
+
+/// Shorten every blank run inside the content to at most [maxRun] rows.
+Bitmap collapseBlankRuns(Bitmap b, {int maxRun = 24}) {
+  final rb = b.width ~/ 8;
+  final out = BytesBuilder();
+  var run = 0;
+  for (var r = 0; r < b.rows; r++) {
+    final row = Uint8List.sublistView(b.bytes, r * rb, (r + 1) * rb);
+    final blank = row.every((x) => x == 0);
+    run = blank ? run + 1 : 0;
+    if (!blank || run <= maxRun) out.add(row);
+  }
+  final bytes = out.takeBytes();
+  return Bitmap(b.width, bytes.length ~/ rb, bytes);
+}
+
+/// Join bitmaps into one strip with [gap] blank rows between them.
+Bitmap concat(List<Bitmap> parts, {int gap = 16}) {
+  final rb = parts.first.width ~/ 8;
+  final out = BytesBuilder();
+  for (var i = 0; i < parts.length; i++) {
+    out.add(parts[i].bytes);
+    if (i < parts.length - 1) out.add(Uint8List(gap * rb));
+  }
+  final bytes = out.takeBytes();
+  return Bitmap(parts.first.width, bytes.length ~/ rb, bytes);
+}
+
+/// Ruler for measuring the distance from the print head to the tear bar.
+/// Numbers give millimetres from the END of the strip: tear it off and read the number at the torn edge.
+Future<img.Image> renderTearRuler({int lengthMm = 30}) {
+  final h = lengthMm * 8;
+  return _paint(headWidth, h, (c) {
+    final p = Paint()
+      ..color = Colors.black
+      ..strokeWidth = 2;
+    for (var mm = 0; mm <= lengthMm; mm++) {
+      final y = (h - mm * 8).toDouble().clamp(1, h - 1).toDouble();
+      final long = mm % 5 == 0;
+      c.drawLine(Offset(0, y), Offset(long ? 120 : 60, y), p);
+      c.drawLine(Offset(headWidth - (long ? 120.0 : 60.0), y), Offset(headWidth.toDouble(), y), p);
+      if (long && mm > 0) {
+        final tp = TextPainter(
+          text: TextSpan(text: '$mm', style: const TextStyle(color: Colors.black, fontSize: 26, fontWeight: FontWeight.w700)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(c, Offset((headWidth - tp.width) / 2, y - tp.height / 2));
+      }
+    }
+  });
+}

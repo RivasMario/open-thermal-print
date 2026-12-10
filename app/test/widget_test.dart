@@ -1,4 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:typed_data';
+
+import 'package:open_thermal_print/compose.dart';
+import 'package:open_thermal_print/imaging.dart';
 import 'package:open_thermal_print/protocol.dart';
 
 void main() {
@@ -29,5 +33,20 @@ void main() {
   test('22 21 label commands', () {
     expect(hex(Mxw.learnGap()), '22 21 b2 00 01 00 00 00 ff');
     expect(hex(Mxw.startPrint(240, mode: MxwMode.label)), startsWith('22 21 a9 00 04 00 f0 00 30 01'));
+  });
+
+  test('paper savers', () {
+    Bitmap make(List<bool> rows) {
+      final b = Uint8List(rows.length * 48);
+      for (var r = 0; r < rows.length; r++) {
+        if (rows[r]) b[r * 48] = 1;
+      }
+      return Bitmap(384, rows.length, b);
+    }
+
+    final b = make([false, false, true, ...List.filled(40, false), true, false]);
+    expect(trimBlankRows(b, keep: 0).rows, 42);
+    expect(collapseBlankRuns(trimBlankRows(b, keep: 0), maxRun: 10).rows, 12);
+    expect(concat([make([true]), make([true, true])], gap: 5).rows, 8);
   });
 }

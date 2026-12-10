@@ -114,6 +114,9 @@ class _HomePageState extends State<HomePage> {
   // Output
   Uint8List? _previewPng;
   Bitmap? _bitmap;
+  Bitmap? _content;
+  final _queue = <Bitmap>[];
+  bool _squeeze = true;
   Timer? _debounce;
 
   // Settings (persisted)
@@ -142,6 +145,7 @@ class _HomePageState extends State<HomePage> {
       _dither = p.getBool('dither') ?? _dither;
       _lsbFirst = p.getBool('lsbFirst') ?? _lsbFirst;
       _trim = p.getBool('trim') ?? _trim;
+      _squeeze = p.getBool('squeeze') ?? _squeeze;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
     });
     final gap = p.getInt('gapThreshold');
@@ -204,6 +208,7 @@ class _HomePageState extends State<HomePage> {
     p.setBool('dither', _dither);
     p.setBool('lsbFirst', _lsbFirst);
     p.setBool('trim', _trim);
+    p.setBool('squeeze', _squeeze);
     p.setInt('feedRows', _feedRows);
   }
 
@@ -326,13 +331,16 @@ class _HomePageState extends State<HomePage> {
     final (prev, bmp0) = prepare(src, gamma: _gamma, lsbFirst: _lsbFirst, dither: _dither && _source == Source.image);
     final isLabel = _source == Source.label;
     var bmp = (_trim && !isLabel) ? trimBlankRows(bmp0) : bmp0;
+    if (_squeeze && !isLabel) bmp = collapseBlankRuns(bmp);
     bmp = isLabel ? bmp : repeat(bmp, _copies);
+    final content = bmp;
     if (!isLabel) bmp = feed(bmp, _feedRows);
     final png = Uint8List.fromList(img.encodePng(prev));
     if (!mounted) return;
     setState(() {
       _previewPng = png;
       _bitmap = bmp;
+      _content = content;
     });
   }
 
@@ -346,18 +354,38 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _print() async {
-    final link = _link, bmp = _bitmap;
-    if (link == null || bmp == null) return;
+    final b = _bitmap;
+    if (b != null) await _printJob(b, label: _source == Source.label, copies: _source == Source.label ? _copies : 1);
+  }
+
+  void _addToQueue() {
+    final c = _content;
+    if (c == null || _source == Source.label) return;
+    setState(() => _queue.add(c));
+  }
+
+  Future<void> _printQueue() async {
+    if (_queue.isEmpty) return;
+    await _printJob(feed(concat(_queue), _feedRows));
+    if (mounted) setState(_queue.clear);
+  }
+
+  Future<void> _printRuler() async {
+    final (_, bmp) = prepare(await renderTearRuler(), lsbFirst: _lsbFirst, dither: false);
+    await _printJob(bmp);
+  }
+
+  Future<void> _printJob(Bitmap bmp, {bool label = false, int copies = 1}) async {
+    final link = _link;
+    if (link == null) return;
     setState(() {
       _busy = true;
       _progress = 0;
     });
     final sw = Stopwatch()..start();
     try {
-      final isLabel = _source == Source.label;
-      final copies = isLabel ? _copies : 1;
       for (var i = 0; i < copies; i++) {
-      await link.printBitmap(bmp, density: _density.round(), label: isLabel && _gapThreshold != null, onProgress: (p) {
+      await link.printBitmap(bmp, density: _density.round(), label: label && _gapThreshold != null, onProgress: (p) {
         // Throttle UI updates; per-chunk setState made the screen stutter.
         final now = DateTime.now();
         if (p < 1 && now.difference(_lastProgress).inMilliseconds < 100) return;
@@ -456,6 +484,19 @@ class _HomePageState extends State<HomePage> {
           ]),
         ]),
         const SizedBox(height: 8),
+        if (_queue.isNotEmpty)
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              leading: const Icon(Icons.receipt_long),
+              title: Text('Queue: ${_queue.length} item${_queue.length == 1 ? '' : 's'}'),
+              subtitle: Text('${(_queue.fold<int>(0, (a, b) => a + b.rows + 16) / 8 + _feedRows / 8).toStringAsFixed(0)} mm on one strip, one tear-off'),
+              trailing: Wrap(children: [
+                IconButton(tooltip: 'Clear', onPressed: () => setState(_queue.clear), icon: const Icon(Icons.delete_outline)),
+                FilledButton(onPressed: (_link != null && !_busy) ? _printQueue : null, child: const Text('Print all')),
+              ]),
+            ),
+          ),
         if (_previewPng != null && bmp != null)
           Card(
             clipBehavior: Clip.antiAlias,
@@ -468,8 +509,14 @@ class _HomePageState extends State<HomePage> {
               ),
               Padding(
                 padding: const EdgeInsets.all(8),
-                child: Text('${(bmp.rows / 8).toStringAsFixed(0)} mm of paper  ·  ${bmp.rows} rows',
-                    style: Theme.of(context).textTheme.bodySmall),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('${(bmp.rows / 8).toStringAsFixed(0)} mm of paper  ·  ${bmp.rows} rows',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                  if (_source != Source.label)
+                    TextButton.icon(onPressed: _addToQueue, icon: const Icon(Icons.playlist_add), label: const Text('Add to queue')),
+                ]),
               ),
             ]),
           ),
@@ -634,7 +681,21 @@ class _HomePageState extends State<HomePage> {
             value: _trim,
             onChanged: (v) => _set(() => _trim = v),
           ),
-          _slider('Feed after (mm)', _feedRows / 8, 0, 20, (v) => _set(() => _feedRows = (v * 8).round())),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Squeeze gaps'),
+            subtitle: const Text('Shorten long blank stretches inside the content'),
+            value: _squeeze,
+            onChanged: (v) => _set(() => _squeeze = v),
+          ),
+          _slider('Tear-off feed (mm)', _feedRows / 8, 0, 25, (v) => _set(() => _feedRows = (v * 8).round())),
+          Row(children: [
+            const Expanded(
+              child: Text('Print the ruler, tear it off, and set the feed to the number at the torn edge. '
+                  'That is the exact gap between the print head and the tear bar.'),
+            ),
+            TextButton(onPressed: (link != null && !_busy) ? _printRuler : null, child: const Text('Print ruler')),
+          ]),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Label gap paper'),
