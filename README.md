@@ -10,7 +10,9 @@ Early. Protocol mapping in progress.
 
 - [x] BLE services and framing identified (`51 78 … FF`, CRC-8/0x07)
 - [x] Privacy audit of the vendor apps ([docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md))
-- [ ] Decode every command (`A1`, `A3`, `AF`, `BB`–`BE`, `F2`, …)
+- [x] Print path for both dialects (`51 78` classic cat printers, `22 21` MXW01 family)
+- [ ] Label gap paper: implemented, needs a hardware test
+- [ ] Decode the remaining commands (`B7`–`BC`, `D0`–`D6`, `F0`–`F6`)
 - [ ] Desktop CLI: print an image / text from Linux, macOS, Windows (`tools/`)
 - [x] Verified on hardware: MXW01 prints (2026-12-10)
 - [x] Android app: text, photo, QR, checklist, banner; trims blank paper; Bluetooth-only permissions
@@ -30,6 +32,10 @@ Early. Protocol mapping in progress.
 This repo contains **no vendor code, APKs, decompiled sources, images or other vendor assets**. Protocol facts (UUIDs, byte layouts, checksums) are documented in our own words, and all code here is written from scratch. Please keep it that way in pull requests.
 
 This project exists for interoperability with printers you own. It is not affiliated with any printer maker or app vendor.
+
+## Related projects
+
+These open projects confirmed or corrected parts of the protocol: [NaitLee/Cat-Printer](https://github.com/NaitLee/Cat-Printer) (GPL-3.0 / CC0), [rbaron/catprinter](https://github.com/rbaron/catprinter) (MIT), [dave9123/MXW01-catprinter](https://github.com/dave9123/MXW01-catprinter) (MIT). No code was copied; byte values are cross-checked in tests.
 
 ## License
 

@@ -123,9 +123,11 @@ class PrinterLink {
 
   void _onNotify(List<int> raw) {
     log('<- ${hex(raw)}');
+    // During gap learning the printer streams 11-byte sensor frames; the reading is bytes 7..8.
+    if (_gapReadings != null && raw.length == 11) _onGapReading((raw[7] << 8) | raw[8]);
     final f = parseFrame(dialect, raw);
     if (f == null) return;
-    if (dialect == Dialect.mxw && f.cmd == 0xAE) {
+    if (f.cmd == 0xAE) {
       _paused = f.data.isNotEmpty && f.data[0] != 0;
       log(_paused ? 'printer busy, pausing' : 'printer ready, resuming');
     }
@@ -153,44 +155,138 @@ class PrinterLink {
   }
 
   Future<void> requestStatus() async {
-    if (dialect == Dialect.mxw) await _write(_cmd!, Mxw.status());
+    await _write(_cmd!, dialect == Dialect.mxw ? Mxw.status() : Cat.status());
   }
 
   Future<void> setDensity(int level) async {
     if (dialect == Dialect.mxw) await _write(_cmd!, Mxw.density(level));
   }
 
-  /// Print a packed bitmap. [onProgress] gets 0..1.
-  Future<void> printBitmap(Bitmap bmp, {required int density, void Function(double)? onProgress}) async {
-    if (dialect != Dialect.mxw) {
-      throw UnsupportedError('Printing for the 51 78 dialect is not implemented yet');
+  // ---------------- Label (gap) paper, 22 21 printers ----------------
+
+  /// Saved gap-sensor threshold from [learnGap]; null until learned.
+  int? gapThreshold;
+  List<int>? _gapReadings;
+
+  /// Feed label paper and learn the gap sensor level. Returns the threshold, or null.
+  Future<int?> learnGap({Duration timeout = const Duration(seconds: 12)}) async {
+    if (dialect != Dialect.mxw) throw UnsupportedError('Gap learning is only known for 22 21 printers');
+    _gapReadings = [];
+    await _write(_cmd!, Mxw.learnGap());
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline) && gapThreshold == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    _gapReadings = null;
+    log(gapThreshold == null ? 'gap not found' : 'gap threshold $gapThreshold');
+    return gapThreshold;
+  }
+
+  void _onGapReading(int v) {
+    final r = _gapReadings!..add(v);
+    if (r.length < 4) return;
+    final last = r.sublist(r.length - 4);
+    final avg = last.reduce((a, b) => a + b) ~/ 4;
+    var varSum = 0.0;
+    for (final x in last) {
+      varSum += (avg - x) * (avg - x).toDouble();
+    }
+    // Same rule the vendor app uses: a jump of this size means the sensor crossed a gap.
+    if (varSum / 4 >= 40 * 40) gapThreshold = avg;
+  }
+
+  Future<void> feedToGap() async {
+    final t = gapThreshold;
+    if (dialect != Dialect.mxw || t == null) return;
+    await _write(_cmd!, Mxw.feedToGap(t));
+  }
+
+  // ---------------- Printing ----------------
+
+  /// Print a packed bitmap. [onProgress] gets 0..1. [label] stops at the next gap afterwards.
+  Future<void> printBitmap(Bitmap bmp,
+      {required int density, bool label = false, void Function(double)? onProgress}) async {
+    if (dialect == Dialect.mxw) {
+      await _printMxw(bmp, density: density, label: label, onProgress: onProgress);
+    } else {
+      await _printCat(bmp, density: density, onProgress: onProgress);
+    }
+  }
+
+  Future<void> _stream(QualifiedCharacteristic c, List<Uint8List> pieces, void Function(double)? onProgress) async {
+    final total = pieces.fold<int>(0, (a, b) => a + b.length);
+    var sent = 0;
+    for (final piece in pieces) {
+      while (_paused) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await _write(c, piece, quiet: true);
+      sent += piece.length;
+      onProgress?.call(sent / total);
+      // Small gap so cheap firmware keeps up.
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
+  List<Uint8List> _chunks(Uint8List bytes) {
+    final size = (_mtu - 3).clamp(20, 240);
+    return [for (var o = 0; o < bytes.length; o += size) Uint8List.sublistView(bytes, o, (o + size).clamp(0, bytes.length))];
+  }
+
+  Future<void> _printMxw(Bitmap bmp, {required int density, required bool label, void Function(double)? onProgress}) async {
     await setDensity(density);
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     final ack = _await(0xA9, const Duration(seconds: 5));
-    await _write(_cmd!, Mxw.startPrint(bmp.rows));
+    await _write(_cmd!, Mxw.startPrint(bmp.rows, mode: label ? MxwMode.label : MxwMode.mono));
     final f = await ack;
     if (f == null) {
       log('no A9 reply; sending anyway');
     } else if (f.data.isNotEmpty && f.data[0] != 0) {
       throw StateError('Printer refused job, status ${f.data[0].toRadixString(16)}');
     }
-
-    final chunk = (_mtu - 3).clamp(20, 240);
-    final total = bmp.bytes.length;
-    for (var off = 0; off < total; off += chunk) {
-      while (_paused) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      final end = (off + chunk).clamp(0, total);
-      await _write(_data!, Uint8List.sublistView(bmp.bytes, off, end), quiet: true);
-      onProgress?.call(end / total);
-      // Small gap so cheap firmware keeps up.
-      await Future<void>.delayed(const Duration(milliseconds: 8));
-    }
-    log('sent $total bytes (${bmp.rows} rows)');
+    await _stream(_data!, _chunks(bmp.bytes), onProgress);
+    log('sent ${bmp.bytes.length} bytes (${bmp.rows} rows)');
+    final done = _await(0xAA, Duration(seconds: 15 + bmp.rows ~/ 15));
     await _write(_cmd!, Mxw.finishPrint());
+    log((await done) == null ? 'no print-complete signal' : 'printer reports done');
+    if (label) await feedToGap();
+  }
+
+  Future<void> _printCat(Bitmap bmp, {required int density, void Function(double)? onProgress}) async {
+    // Sequence follows the vendor app and two open implementations (docs/PROTOCOL.md).
+    final energy = Cat.energyForDensity(density);
+    final pre = <Uint8List>[
+      Cat.status(),
+      Cat.quality200dpi(),
+      Cat.energy(energy),
+      Cat.imageMode(),
+      Cat.speed(10),
+      Cat.latticeStart(),
+    ];
+    for (final p in pre) {
+      await _write(_cmd!, p);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    final rb = bmp.width ~/ 8;
+    final rows = <Uint8List>[for (var r = 0; r < bmp.rows; r++) Cat.row(Uint8List.sublistView(bmp.bytes, r * rb, (r + 1) * rb))];
+    // Pack several row frames per write.
+    final packed = <Uint8List>[];
+    final size = (_mtu - 3).clamp(20, 240);
+    var buf = BytesBuilder();
+    for (final r in rows) {
+      if (buf.length + r.length > size) {
+        packed.add(buf.takeBytes());
+      }
+      buf.add(r);
+    }
+    if (buf.length > 0) packed.add(buf.takeBytes());
+    await _stream(_cmd!, packed, onProgress);
+    for (final p in [Cat.speed(25), Cat.latticeEnd(), Cat.status()]) {
+      await _write(_cmd!, p);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    log('sent ${bmp.rows} rows');
   }
 
   Future<void> disconnect() async {

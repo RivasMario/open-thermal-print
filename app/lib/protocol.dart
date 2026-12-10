@@ -58,12 +58,48 @@ Frame? parseFrame(Dialect d, List<int> raw) {
 
 String hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ');
 
+enum MxwMode { mono, label, gray }
+
 /// Commands for the `22 21` dialect.
 class Mxw {
   static const d = Dialect.mxw;
   static Uint8List status() => buildFrame(d, 0xA1, [0x00]);
   static Uint8List density(int level) => buildFrame(d, 0xA2, [level.clamp(0, 255)]);
-  static Uint8List startPrint(int lines, {bool gray = false}) =>
-      buildFrame(d, 0xA9, [lines & 0xFF, lines >> 8, 0x30, gray ? 0x02 : 0x00]);
+  static Uint8List startPrint(int lines, {MxwMode mode = MxwMode.mono}) => buildFrame(
+      d, 0xA9, [lines & 0xFF, lines >> 8, 0x30, switch (mode) { MxwMode.mono => 0x00, MxwMode.label => 0x01, MxwMode.gray => 0x02 }]);
+
+  /// Start gap learning on label paper.
+  static Uint8List learnGap() => buildFrame(d, 0xB2, [0x00]);
+
+  /// Feed to the next label gap using a learned sensor threshold.
+  static Uint8List feedToGap(int threshold) => buildFrame(d, 0xAC, [threshold >> 8 & 0xFF, threshold & 0xFF, 0x20]);
+
+  static Uint8List cancel() => buildFrame(d, 0xAC, [0x00]);
   static Uint8List finishPrint() => buildFrame(d, 0xAD, [0x00]);
+}
+
+/// Commands for the `51 78` dialect (classic "cat printers").
+class Cat {
+  static const d = Dialect.catPrinter;
+  static Uint8List status() => buildFrame(d, 0xA3, [0x00]);
+  static Uint8List quality200dpi() => buildFrame(d, 0xA4, [0x32]);
+
+  /// Heating energy, little-endian (vendor presets: 0x1482, 0x1D4C, 0x2616).
+  static Uint8List energy(int e) => buildFrame(d, 0xAF, [e & 0xFF, e >> 8 & 0xFF]);
+
+  /// Map 0..100 to an energy value; 50 is about the vendor's middle preset.
+  static int energyForDensity(int density) => (3000 + density.clamp(0, 100) * 90).clamp(3000, 12000);
+
+  static Uint8List imageMode() => buildFrame(d, 0xBE, [0x00]);
+  static Uint8List speed(int s) => buildFrame(d, 0xBD, [s & 0xFF]);
+  static Uint8List latticeStart() =>
+      buildFrame(d, 0xA6, [0xAA, 0x55, 0x17, 0x38, 0x44, 0x5F, 0x5F, 0x5F, 0x44, 0x38, 0x2C]);
+  static Uint8List latticeEnd() =>
+      buildFrame(d, 0xA6, [0xAA, 0x55, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x17]);
+
+  /// One bitmap row (48 bytes, leftmost pixel in bit 0, 1 = black).
+  static Uint8List row(List<int> bytes) => buildFrame(d, 0xA2, bytes);
+
+  /// Feed paper by [rows] dot rows.
+  static Uint8List feed(int rows) => buildFrame(d, 0xA1, [rows & 0xFF, rows >> 8 & 0xFF]);
 }

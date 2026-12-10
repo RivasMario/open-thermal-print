@@ -94,24 +94,35 @@ Fun Print posts the printer's name, address, serial and model to its own server 
 
 ## `51 78` commands
 
-Codes observed in use, by frequency. Meanings are still being decoded.
+Cross-checked three ways: the vendor app's frames, [NaitLee/Cat-Printer](https://github.com/NaitLee/Cat-Printer) and [rbaron/catprinter](https://github.com/rbaron/catprinter).
 
-| Code | Meaning | Status |
-|---|---|---|
-| `A1` | | TBD |
-| `A2` | | TBD |
-| `A3` | | TBD |
-| `A4` | | TBD |
-| `A6` | | TBD |
-| `A7` | | TBD |
-| `A8` | | TBD |
-| `AE` | | TBD |
-| `AF` | | TBD |
-| `B7`–`B9` | | TBD |
-| `BB` | | TBD |
-| `BC` | | TBD |
-| `BD` | | TBD |
-| `BE` | | TBD |
-| `D0`–`D3`, `D6` | | TBD |
-| `F0`–`F6` | | TBD |
-| `2C` | | TBD |
+| Code | Meaning | Data | Status |
+|---|---|---|---|
+| `A1` | Feed paper | rows, 2 bytes LE (vendor sends `30 00` after a job) | all three agree on the bytes |
+| `A2` | One bitmap row | 48 bytes, leftmost pixel in bit 0, 1 = black | open projects |
+| `A3` | Get device state | `00` | all three |
+| `A4` | Quality / 200 dpi | `32` | open projects |
+| `A6` | Lattice start / end | `AA 55 17 38 44 5F 5F 5F 44 38 2C` / `AA 55 17 00 00 00 00 00 00 00 17` | **verified**: identical in vendor app and both projects |
+| `A8` | Device info | `00` | open projects |
+| `AE` | Flow control (printer to host) | `10 70` pause, `00 00` resume | vendor native code + Cat-Printer |
+| `AF` | Heating energy | 2 bytes **little-endian** | **verified**, see below |
+| `BD` | Print speed | 1 byte (vendor: `0A` during image, `19` after) | vendor + Cat-Printer |
+| `BE` | Drawing mode | `00` image, `01` text | vendor + both projects |
+
+**Energy byte order.** rbaron/catprinter sends `AF` big-endian, Cat-Printer little-endian. The vendor app's three density presets send `82 14`, `4C 1D`, `16 26`. Read little-endian these are 5250, 7500 and 9750, evenly spaced 2250 apart; big-endian they are not monotonic. Little-endian it is. Our frames reproduce the vendor bytes exactly, checksums included (`app/test/widget_test.dart`).
+
+**Print sequence used by the app:** `A3`, `A4 32`, `AF energy`, `BE 00`, `BD 0A`, `A6 start`, `A2` rows, `BD 19`, `A6 end`, `A3`.
+
+Not yet decoded: `A7`, `AE` as a command, `B7`–`BC`, `D0`–`D6`, `F0`–`F6`, `2C`.
+
+## `22 21` label (gap) paper
+
+From the vendor app's label module; **not yet verified on hardware**.
+
+1. `B2 00`: learn. The printer feeds and streams 11-byte notifications; bytes 7..8 are the gap-sensor reading.
+2. The vendor app keeps the last four readings and, once their standard deviation reaches 40, saves their average as the threshold.
+3. Print with `A9` mode `01` (label) instead of `00`.
+4. After the print completes (`AA`), send `AC <threshold hi> <threshold lo> 20` to feed to the next gap.
+5. `AC 00` alone cancels a job.
+
+[dave9123/MXW01-catprinter](https://github.com/dave9123/MXW01-catprinter) independently documents the same `A1`, `A2`, `A9`, `AD`, `AA` behaviour, characteristics `ae01`/`ae02`/`ae03`, and LSB-first rows. Its status payload: byte 6 state, 9 battery, 10 temperature, 12 error flag, 13 error code (1/9 no paper, 4 overheated, 8 low battery).

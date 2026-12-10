@@ -179,3 +179,62 @@ Bitmap repeat(Bitmap b, int copies, {int gap = 24}) {
   }
   return Bitmap(b.width, out.length ~/ rb, Uint8List.fromList(out));
 }
+
+/// A label of [widthMm] x [heightMm] (8 dots per mm), centred on the print head.
+/// Content: a photo fitted inside, or text with an optional QR code on the right.
+Future<img.Image> renderLabel({
+  required int widthMm,
+  required int heightMm,
+  required String text,
+  String? qr,
+  img.Image? photo,
+  TextStyleOpts opts = const TextStyleOpts(),
+}) async {
+  final w = (widthMm * 8).clamp(8, headWidth);
+  final h = heightMm * 8;
+  final x0 = (headWidth - w) / 2;
+  const pad = 10.0;
+
+  ui.Image? photoUi;
+  if (photo != null) {
+    final scale = [(w - 2 * pad) / photo.width, (h - 2 * pad) / photo.height].reduce((a, b) => a < b ? a : b);
+    final fitted = img.copyResize(photo, width: (photo.width * scale).round().clamp(1, w), interpolation: img.Interpolation.average);
+    final rgba = fitted.convert(numChannels: 4);
+    final buf = await ui.ImmutableBuffer.fromUint8List(rgba.getBytes(order: img.ChannelOrder.rgba));
+    final desc = ui.ImageDescriptor.raw(buf, width: rgba.width, height: rgba.height, pixelFormat: ui.PixelFormat.rgba8888);
+    photoUi = (await (await desc.instantiateCodec()).getNextFrame()).image;
+  }
+
+  QrImage? q;
+  if (qr != null && qr.isNotEmpty && photoUi == null) {
+    q = QrImage(QrCode(payload: QrPayload.fromString(qr), errorCorrectLevel: QrErrorCorrectLevel.medium));
+  }
+  final qrSize = q == null ? 0.0 : (h - 2 * pad).clamp(0, w * 0.45).toDouble();
+  final textW = w - 2 * pad - (q == null ? 0 : qrSize + pad);
+
+  // Shrink text until it fits the label height.
+  var size = opts.size;
+  TextPainter tp;
+  do {
+    tp = _layout(text, TextStyleOpts(size: size, bold: opts.bold, align: opts.align, font: opts.font), textW);
+    size -= 2;
+  } while (tp.height > h - 2 * pad && size > 10);
+
+  return _paint(headWidth, h, (c) {
+    if (photoUi != null) {
+      c.drawImage(photoUi, Offset(x0 + (w - photoUi.width) / 2, (h - photoUi.height) / 2), Paint());
+      return;
+    }
+    tp.paint(c, Offset(x0 + pad, (h - tp.height) / 2));
+    if (q != null) {
+      final cell = qrSize / q.moduleCount;
+      final qx = x0 + w - pad - qrSize, qy = (h - qrSize) / 2;
+      final p = Paint()..color = Colors.black;
+      for (var y = 0; y < q.moduleCount; y++) {
+        for (var x = 0; x < q.moduleCount; x++) {
+          if (q.isDark(y, x)) c.drawRect(Rect.fromLTWH(qx + x * cell, qy + y * cell, cell + 0.5, cell + 0.5), p);
+        }
+      }
+    }
+  });
+}

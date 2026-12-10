@@ -12,4 +12,22 @@ void main() {
     final f = Mxw.startPrint(0x0123);
     expect(f.sublist(6, 10), [0x23, 0x01, 0x30, 0x00]);
   });
+
+  test('51 78 frames match vendor and open-source bytes', () {
+    // Fun Print's density presets: "5178AF000200" + "8214F0" + "FF" etc.
+    expect(hex(Cat.energy(0x1482)), '51 78 af 00 02 00 82 14 f0 ff');
+    expect(hex(Cat.energy(0x1D4C)), '51 78 af 00 02 00 4c 1d f4 ff');
+    expect(hex(Cat.energy(0x2616)), '51 78 af 00 02 00 16 26 db ff');
+    expect(Cat.energyForDensity(25), 0x1482);
+    expect(Cat.energyForDensity(50), 0x1D4C);
+    expect(Cat.energyForDensity(75), 0x2616);
+    // Lattice frames as published by rbaron/catprinter.
+    expect(hex(Cat.latticeStart()), '51 78 a6 00 0b 00 aa 55 17 38 44 5f 5f 5f 44 38 2c a1 ff');
+    expect(hex(Cat.latticeEnd()), '51 78 a6 00 0b 00 aa 55 17 00 00 00 00 00 00 00 17 11 ff');
+  });
+
+  test('22 21 label commands', () {
+    expect(hex(Mxw.learnGap()), '22 21 b2 00 01 00 00 00 ff');
+    expect(hex(Mxw.startPrint(240, mode: MxwMode.label)), startsWith('22 21 a9 00 04 00 f0 00 30 01'));
+  });
 }

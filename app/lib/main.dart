@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 import 'compose.dart';
 import 'imaging.dart';
@@ -36,11 +37,12 @@ class OtpApp extends StatelessWidget {
   }
 }
 
-enum Source { text, image, qr, checklist, banner, test }
+enum Source { image, text, label, checklist, qr, banner, test }
 
 extension on Source {
   String get label => switch (this) {
         Source.text => 'Text',
+        Source.label => 'Label',
         Source.image => 'Photo',
         Source.qr => 'QR code',
         Source.checklist => 'List',
@@ -49,13 +51,26 @@ extension on Source {
       };
   IconData get icon => switch (this) {
         Source.text => Icons.notes,
+        Source.label => Icons.label_outline,
         Source.image => Icons.image_outlined,
         Source.qr => Icons.qr_code_2,
         Source.checklist => Icons.checklist,
         Source.banner => Icons.text_rotate_vertical,
         Source.test => Icons.grid_on,
       };
+  Color get color => switch (this) {
+        Source.image => const Color(0xFFFFB4A2),
+        Source.text => const Color(0xFFA2D2FF),
+        Source.label => const Color(0xFFFFD166),
+        Source.checklist => const Color(0xFFB9E4C9),
+        Source.qr => const Color(0xFFCDB4DB),
+        Source.banner => const Color(0xFFFFC8DD),
+        Source.test => const Color(0xFFD9D9D9),
+      };
 }
+
+/// Common label stock sizes in mm (width x height). Width is capped by the 48 mm print head.
+const labelSizes = <(int, int)>[(40, 30), (50, 30), (40, 20), (30, 20), (48, 48), (50, 80)];
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -76,7 +91,12 @@ class _HomePageState extends State<HomePage> {
   int _tab = 0;
 
   // Content
-  Source _source = Source.text;
+  Source _source = Source.image;
+  static const _share = MethodChannel('otp/share');
+  (int, int) _labelSize = labelSizes.first;
+  final _labelText = TextEditingController(text: 'Coffee beans\nRoasted 12/10');
+  bool _labelQr = false;
+  bool _labelUsePhoto = false;
   final _text = TextEditingController(text: 'Hello from open-thermal-print');
   final _qr = TextEditingController(text: 'https://github.com/RivasMario/open-thermal-print');
   final _qrCaption = TextEditingController();
@@ -124,8 +144,56 @@ class _HomePageState extends State<HomePage> {
       _trim = p.getBool('trim') ?? _trim;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
     });
+    final gap = p.getInt('gapThreshold');
+    _gapThreshold = gap;
+    _share.setMethodCallHandler((call) async {
+      if (call.method == 'shared') await _takeShared();
+    });
+    await _takeShared();
     _rebuild();
     if (p.getString('lastPrinter') != null) _startScan(autoConnect: true);
+  }
+
+  int? _gapThreshold;
+
+  Future<void> _takeShared() async {
+    try {
+      final bytes = await _share.invokeMethod<Uint8List>('takeShared');
+      if (bytes == null) return;
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) return log('shared file is not an image');
+      _photo = img.bakeOrientation(decoded);
+      log('received shared image ${decoded.width}x${decoded.height}');
+      setState(() {
+        if (_source != Source.label) _source = Source.image;
+        if (_source == Source.label) _labelUsePhoto = true;
+        _tab = 0;
+      });
+      _rebuild();
+    } catch (e) {
+      log('share failed: $e');
+    }
+  }
+
+  Future<void> _learnGap() async {
+    final link = _link;
+    if (link == null) return;
+    setState(() => _busy = true);
+    try {
+      final t = await link.learnGap();
+      if (t != null) {
+        _gapThreshold = t;
+        await _prefs?.setInt('gapThreshold', t);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(t == null ? 'No gap found. Is label paper loaded?' : 'Label gap learned')));
+      }
+    } catch (e) {
+      log('learn failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _save() {
@@ -194,7 +262,11 @@ class _HomePageState extends State<HomePage> {
     final link = PrinterLink(_ble, d, log);
     try {
       await link.connect();
-      setState(() => _link = link);
+      link.gapThreshold = _gapThreshold;
+      setState(() {
+        _link = link;
+        _tab = 0;
+      });
       await _prefs?.setString('lastPrinter', d.id);
       await link.requestStatus();
     } catch (e) {
@@ -228,6 +300,14 @@ class _HomePageState extends State<HomePage> {
         Source.qr => _qr.text.trim().isEmpty ? null : await renderQr(_qr.text.trim(), caption: _qrCaption.text),
         Source.checklist => await renderChecklist(_listTitle.text, _listItems.text, size: _fontSize),
         Source.banner => _text.text.trim().isEmpty ? null : await renderBanner(_text.text, bold: _bold, font: _font),
+        Source.label => await renderLabel(
+            widthMm: _labelSize.$1,
+            heightMm: _labelSize.$2,
+            text: _labelText.text,
+            qr: _labelQr ? _qr.text.trim() : null,
+            photo: _labelUsePhoto ? _photo : null,
+            opts: opts,
+          ),
         Source.test => testPattern(),
       };
     } catch (e) {
@@ -244,9 +324,10 @@ class _HomePageState extends State<HomePage> {
     }
     src = decorate(src, border: _border, invert: _invert);
     final (prev, bmp0) = prepare(src, gamma: _gamma, lsbFirst: _lsbFirst, dither: _dither && _source == Source.image);
-    var bmp = _trim ? trimBlankRows(bmp0) : bmp0;
-    bmp = repeat(bmp, _copies);
-    bmp = feed(bmp, _feedRows);
+    final isLabel = _source == Source.label;
+    var bmp = (_trim && !isLabel) ? trimBlankRows(bmp0) : bmp0;
+    bmp = isLabel ? bmp : repeat(bmp, _copies);
+    if (!isLabel) bmp = feed(bmp, _feedRows);
     final png = Uint8List.fromList(img.encodePng(prev));
     if (!mounted) return;
     setState(() {
@@ -273,13 +354,17 @@ class _HomePageState extends State<HomePage> {
     });
     final sw = Stopwatch()..start();
     try {
-      await link.printBitmap(bmp, density: _density.round(), onProgress: (p) {
+      final isLabel = _source == Source.label;
+      final copies = isLabel ? _copies : 1;
+      for (var i = 0; i < copies; i++) {
+      await link.printBitmap(bmp, density: _density.round(), label: isLabel && _gapThreshold != null, onProgress: (p) {
         // Throttle UI updates; per-chunk setState made the screen stutter.
         final now = DateTime.now();
         if (p < 1 && now.difference(_lastProgress).inMilliseconds < 100) return;
         _lastProgress = now;
-        if (mounted) setState(() => _progress = p);
+        if (mounted) setState(() => _progress = (i + p) / copies);
       });
+      }
       log('printed ${bmp.rows} rows in ${sw.elapsedMilliseconds} ms');
     } catch (e) {
       log('print failed: $e');
@@ -342,23 +427,14 @@ class _HomePageState extends State<HomePage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final s in Source.values)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  avatar: Icon(s.icon, size: 18),
-                  label: Text(s.label),
-                  selected: _source == s,
-                  onSelected: (_) {
-                    setState(() => _source = s);
-                    _rebuild();
-                  },
-                ),
-              ),
-          ]),
+        GridView.count(
+          crossAxisCount: 4,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 0.9,
+          children: [for (final src in Source.values) _tile(src)],
         ),
         const SizedBox(height: 8),
         ..._sourceEditor(),
@@ -461,6 +537,37 @@ class _HomePageState extends State<HomePage> {
         ];
       case Source.qr:
         return [_field(_qr, 'Link or text', lines: 2), _field(_qrCaption, 'Caption (optional)')];
+      case Source.label:
+        return [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final sz in labelSizes)
+              ChoiceChip(
+                label: Text('${sz.$1}×${sz.$2} mm'),
+                selected: _labelSize == sz,
+                onSelected: (_) => _set(() => _labelSize = sz),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          _field(_labelText, 'Label text', lines: 4),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            FilterChip(label: const Text('Use photo'), selected: _labelUsePhoto, onSelected: (v) => _set(() => _labelUsePhoto = v)),
+            FilterChip(label: const Text('Add QR'), selected: _labelQr, onSelected: (v) => _set(() => _labelQr = v)),
+            FilterChip(label: const Text('Bold'), selected: _bold, onSelected: (v) => _set(() => _bold = v)),
+          ]),
+          if (_labelUsePhoto)
+            TextButton.icon(
+                onPressed: () => _pickPhoto(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: Text(_photo == null ? 'Pick image (or share one from another app)' : 'Change image')),
+          if (_labelQr) _field(_qr, 'QR link or text'),
+          _slider('Text size', _fontSize, 14, 72, (v) => _set(() => _fontSize = v)),
+          Text(
+            _gapThreshold == null
+                ? 'Gap paper: tap "Learn label gap" in the Printer tab first. Until then labels print as continuous.'
+                : 'Gap paper ready: each label stops at the gap.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ];
       case Source.checklist:
         return [
           _field(_listTitle, 'Title'),
@@ -528,6 +635,15 @@ class _HomePageState extends State<HomePage> {
             onChanged: (v) => _set(() => _trim = v),
           ),
           _slider('Feed after (mm)', _feedRows / 8, 0, 20, (v) => _set(() => _feedRows = (v * 8).round())),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Label gap paper'),
+            subtitle: Text(_gapThreshold == null ? 'Not learned' : 'Learned (sensor level $_gapThreshold)'),
+            trailing: FilledButton.tonal(
+              onPressed: (link != null && link.dialect.name == 'mxw' && !_busy) ? _learnGap : null,
+              child: const Text('Learn label gap'),
+            ),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Bit order: LSB first'),
@@ -567,6 +683,32 @@ class _HomePageState extends State<HomePage> {
     setState(f);
     _save();
     if (rebuild) _rebuildSoon();
+  }
+
+  Widget _tile(Source src) {
+    final selected = _source == src;
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? src.color : src.color.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          setState(() => _source = src);
+          _rebuild();
+        },
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: Colors.white.withValues(alpha: selected ? 0.9 : 0.6),
+            child: Icon(src.icon, color: Colors.black87),
+          ),
+          const SizedBox(height: 6),
+          Text(src.label,
+              style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? Colors.black : cs.onSurface)),
+        ]),
+      ),
+    );
   }
 
   Widget _field(TextEditingController c, String label, {int lines = 1}) => Padding(
