@@ -12,8 +12,9 @@ Early. Protocol mapping in progress.
 - [x] Privacy audit of the vendor apps ([docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md))
 - [ ] Decode every command (`A1`, `A3`, `AF`, `BB`–`BE`, `F2`, …)
 - [ ] Desktop CLI: print an image / text from Linux, macOS, Windows (`tools/`)
-- [ ] Verified on hardware: MXW01
-- [ ] Mobile app (Android first, iOS later), no network permission
+- [x] Verified on hardware: MXW01 prints (2026-12-10)
+- [x] Android app: text, photo, QR, checklist, banner; trims blank paper; Bluetooth-only permissions
+- [ ] iOS build
 - [ ] Store release (F-Droid, Play Store, App Store)
 
 ## Repository layout
