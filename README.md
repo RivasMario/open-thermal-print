@@ -1,6 +1,16 @@
-# open-thermal-print
+<p align="center">
+  <img src="docs/logo.png" alt="Open Thermal Print logo" width="128" />
+</p>
 
-One open-source, tracker-free app for cheap Bluetooth LE mini thermal printers (the "cat printer" family: MXW01, MXW010, V5G, X5, X6, P-series, BQ-series and many more).
+<h1 align="center">open-thermal-print</h1>
+
+<p align="center">
+  One open-source, tracker-free app for cheap Bluetooth LE mini thermal printers (the "cat printer" family: MXW01, MXW010, V5G, X5, X6, P-series, BQ-series and many more).
+</p>
+
+<p align="center">
+  <a href="https://github.com/RivasMario/open-thermal-print/releases/latest"><strong>Download latest Android APK (GitHub Releases)</strong></a>
+</p>
 
 These printers are usually sold with vendor apps such as **Fun Print** and **iPrint**. Each app only supports some models, and they ship with ad, push and analytics SDKs plus permissions a printer doesn't need. Hardware that looks the same on the outside speaks the same protocol, so one app can drive all of them.
 
