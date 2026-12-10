@@ -1,0 +1,1 @@
+Offline, tracker-free app for BLE mini thermal "cat" printers.

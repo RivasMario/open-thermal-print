@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome themed-icon silhouette: mini printer top + serrated receipt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,29 h50 a5,5 0 0 1 5,5 v10 a4,4 0 0 1 -4,4 h-5 v-5 h-42 v5 h-5 a4,4 0 0 1 -4,-4 v-10 a5,5 0 0 1 5,-5 z" />
+
+    <!-- Outer receipt clockwise + inner ink lines counter-clockwise for nonZero cutouts -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,45 L72,45 L72,76 L69,71.5 L66,76 L63,71.5 L60,76 L57,71.5 L54,76 L51,71.5 L48,76 L45,71.5 L42,76 L39,71.5 L36,76 Z M60,51 L42,51 L42,54 L60,54 Z M66,57.5 L42,57.5 L42,60 L66,60 Z M58,63.5 L42,63.5 L42,66 L58,66 Z" />
+</vector>

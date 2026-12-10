@@ -1,13 +1,19 @@
 [project]
 name = "open-thermal-print"
-version = "0.0.1"
-description = "Reference tools for 51 78 BLE thermal printers"
+version = "0.1.0"
+description = "Clean-room desktop CLI and reference tools for 51 78 and 22 21 BLE thermal printers"
 requires-python = ">=3.10"
 license = "MIT"
-dependencies = ["bleak>=0.22"]
+dependencies = [
+    "bleak>=0.22",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
 
 [project.scripts]
-otp = "otp.ble:main"
+otp = "otp.cli:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

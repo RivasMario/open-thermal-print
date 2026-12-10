@@ -1,0 +1,5 @@
+Initial public release (v1.0.0):
+- Support for classic 51 78 and 22 21 (MXW01 / V5X) BLE thermal printers
+- Print photos, text, checklists, QR codes, banners, labels, notes, stickers, doodles, and collages
+- Paper savers: blank margin trim, vertical gap squeeze, print queue, and tear-off ruler
+- Offline, Bluetooth-only permissions with zero trackers or network access

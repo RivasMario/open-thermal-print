@@ -9,81 +9,109 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 
 import 'compose.dart';
 import 'doodle.dart';
 import 'imaging.dart';
 import 'printer.dart';
+import 'protocol.dart';
+import 'theme.dart';
+import 'widgets/about_sheet.dart';
+import 'widgets/printer_header.dart';
+import 'widgets/receipt_preview.dart';
 
 void main() => runApp(const OtpApp());
 
-class OtpApp extends StatelessWidget {
+class OtpApp extends StatefulWidget {
   const OtpApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-          colorSchemeSeed: const Color(0xFF0F766E),
-          brightness: b,
-          useMaterial3: true,
-          cardTheme: const CardThemeData(margin: EdgeInsets.symmetric(vertical: 6)),
-        );
-    return MaterialApp(
-      title: 'Thermal Print',
-      debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      home: const HomePage(),
-    );
-  }
+  State<OtpApp> createState() => _OtpAppState();
 }
 
-enum Source { image, text, label, checklist, note, sticker, doodle, collage, qr, banner, test }
+class _OtpAppState extends State<OtpApp> {
+  ThemeMode _themeMode = ThemeMode.system;
 
-extension on Source {
+  @override
+  void initState() {
+    super.initState();
+    _loadThemeMode();
+  }
+
+  Future<void> _loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mode = themeModeFromString(prefs.getString('themeMode'));
+    if (mounted && mode != _themeMode) {
+      setState(() => _themeMode = mode);
+    }
+  }
+
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('themeMode', themeModeToString(mode));
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Thermal Print',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: _themeMode,
+        home: HomePage(
+          themeMode: _themeMode,
+          onThemeModeChanged: _setThemeMode,
+        ),
+      );
+}
+
+enum Source { image, text, note, label, sticker, doodle, collage, qr, checklist, banner, test }
+
+extension SourceMeta on Source {
   String get label => switch (this) {
+        Source.image => 'Photo',
         Source.text => 'Text',
-        Source.label => 'Label',
-        Source.note => 'Note',
-        Source.sticker => 'Sticker',
+        Source.note => 'Notes & Tags',
+        Source.label => 'Labels',
+        Source.sticker => 'Stickers',
         Source.doodle => 'Doodle',
         Source.collage => 'Collage',
-        Source.image => 'Photo',
-        Source.qr => 'QR code',
-        Source.checklist => 'List',
+        Source.qr => 'QR Code',
+        Source.checklist => 'Checklist',
         Source.banner => 'Banner',
         Source.test => 'Test',
       };
+
   IconData get icon => switch (this) {
-        Source.text => Icons.notes,
-        Source.label => Icons.label_outline,
+        Source.image => Icons.photo_outlined,
+        Source.text => Icons.notes_rounded,
         Source.note => Icons.sticky_note_2_outlined,
-        Source.sticker => Icons.emoji_emotions_outlined,
-        Source.doodle => Icons.gesture,
+        Source.label => Icons.label_outline_rounded,
+        Source.sticker => Icons.auto_awesome_outlined,
+        Source.doodle => Icons.gesture_rounded,
         Source.collage => Icons.dashboard_outlined,
-        Source.image => Icons.image_outlined,
-        Source.qr => Icons.qr_code_2,
-        Source.checklist => Icons.checklist,
-        Source.banner => Icons.text_rotate_vertical,
-        Source.test => Icons.grid_on,
+        Source.qr => Icons.qr_code_2_rounded,
+        Source.checklist => Icons.checklist_rounded,
+        Source.banner => Icons.text_rotate_vertical_rounded,
+        Source.test => Icons.grid_on_rounded,
       };
-  Color get color => switch (this) {
-        Source.image => const Color(0xFFFFB4A2),
-        Source.text => const Color(0xFFA2D2FF),
-        Source.label => const Color(0xFFFFD166),
-        Source.checklist => const Color(0xFFB9E4C9),
-        Source.qr => const Color(0xFFCDB4DB),
-        Source.banner => const Color(0xFFFFC8DD),
-        Source.note => const Color(0xFFFFE5A0),
-        Source.sticker => const Color(0xFFFFB3C6),
-        Source.doodle => const Color(0xFFBDE0FE),
-        Source.collage => const Color(0xFFD8F3DC),
-        Source.test => const Color(0xFFD9D9D9),
+
+  Color get accent => switch (this) {
+        Source.image => const Color(0xFFD96B43),
+        Source.text => const Color(0xFF2D6A8E),
+        Source.note => const Color(0xFFC58B2A),
+        Source.label => const Color(0xFFB5693B),
+        Source.sticker => const Color(0xFFC45B7A),
+        Source.doodle => const Color(0xFF457B9D),
+        Source.collage => const Color(0xFF3A7D66),
+        Source.qr => const Color(0xFF6B5B95),
+        Source.checklist => const Color(0xFF2E7D6B),
+        Source.banner => const Color(0xFFAF5D63),
+        Source.test => const Color(0xFF60707A),
       };
 }
 
-/// Common label stock sizes in mm (width x height). Width is capped by the 48 mm print head.
 const stickerIcons = <IconData>[
   Icons.favorite, Icons.star, Icons.pets, Icons.cake, Icons.celebration, Icons.local_florist,
   Icons.sentiment_very_satisfied, Icons.check_circle, Icons.warning_amber, Icons.home, Icons.coffee,
@@ -91,17 +119,27 @@ const stickerIcons = <IconData>[
   Icons.lightbulb, Icons.bolt, Icons.local_pizza, Icons.sports_esports,
 ];
 
+/// Common label stock sizes in mm (width x height). Width is capped by the 48 mm print head.
 const labelSizes = <(int, int)>[(40, 30), (50, 30), (40, 20), (30, 20), (48, 48), (50, 80)];
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({
+    super.key,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+  });
+
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  final _ble = FlutterReactiveBle();
+  FlutterReactiveBle? _bleInstance;
+  FlutterReactiveBle get _ble => _bleInstance ??= FlutterReactiveBle();
+
   final _found = <String, DiscoveredDevice>{};
   final _log = <String>[];
   SharedPreferences? _prefs;
@@ -146,6 +184,7 @@ class _HomePageState extends State<HomePage> {
   Uint8List? _previewPng;
   Bitmap? _bitmap;
   Bitmap? _content;
+  int _savedRows = 0;
   final _queue = <Bitmap>[];
   bool _squeeze = true;
   Timer? _debounce;
@@ -153,13 +192,18 @@ class _HomePageState extends State<HomePage> {
   // Settings (persisted)
   double _density = 60;
   double _gamma = 1.0;
-  bool _dither = true;
+  double _contrast = 1.0;
+  DitherMode _ditherMode = DitherMode.atkinson;
   bool _lsbFirst = true;
   bool _trim = true;
   int _feedRows = 40;
+  int? _gapThreshold;
 
   double _progress = 0;
   DateTime _lastProgress = DateTime(0);
+
+  bool get _supportsDither =>
+      _source == Source.image || _source == Source.collage || (_source == Source.label && _labelUsePhoto);
 
   @override
   void initState() {
@@ -169,30 +213,40 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _init() async {
     final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final savedDither = p.getString('ditherMode');
+    final legacyDither = p.getBool('dither');
+    final resolvedDither = switch (savedDither) {
+      'atkinson' => DitherMode.atkinson,
+      'floydSteinberg' => DitherMode.floydSteinberg,
+      'threshold' => DitherMode.threshold,
+      _ => legacyDither == false ? DitherMode.threshold : DitherMode.atkinson,
+    };
+
     setState(() {
       _prefs = p;
       _density = p.getDouble('density') ?? _density;
       _gamma = p.getDouble('gamma') ?? _gamma;
-      _dither = p.getBool('dither') ?? _dither;
+      _contrast = p.getDouble('contrast') ?? _contrast;
+      _ditherMode = resolvedDither;
       _lsbFirst = p.getBool('lsbFirst') ?? _lsbFirst;
       _trim = p.getBool('trim') ?? _trim;
       _squeeze = p.getBool('squeeze') ?? _squeeze;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
+      _gapThreshold = p.getInt('gapThreshold');
     });
     try {
       _history = (jsonDecode(p.getString('history') ?? '[]') as List).cast<Map<String, dynamic>>();
     } catch (_) {}
-    final gap = p.getInt('gapThreshold');
-    _gapThreshold = gap;
     _share.setMethodCallHandler((call) async {
       if (call.method == 'shared') await _takeShared();
     });
     await _takeShared();
-    _rebuild();
-    if (p.getString('lastPrinter') != null) _startScan(autoConnect: true);
+    await _rebuild();
+    if (p.getString('lastPrinter') != null) {
+      unawaited(_startScan(autoConnect: true));
+    }
   }
-
-  int? _gapThreshold;
 
   Future<void> _takeShared() async {
     try {
@@ -202,14 +256,15 @@ class _HomePageState extends State<HomePage> {
       if (decoded == null) return log('shared file is not an image');
       _photo = img.bakeOrientation(decoded);
       log('received shared image ${decoded.width}x${decoded.height}');
+      if (!mounted) return;
       setState(() {
         if (_source != Source.label) _source = Source.image;
         if (_source == Source.label) _labelUsePhoto = true;
         _tab = 0;
       });
-      _rebuild();
+      await _rebuild();
     } catch (e) {
-      log('share failed: $e');
+      log('share check skipped: $e');
     }
   }
 
@@ -225,7 +280,8 @@ class _HomePageState extends State<HomePage> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(t == null ? 'No gap found. Is label paper loaded?' : 'Label gap learned')));
+          SnackBar(content: Text(t == null ? 'No gap found. Is label paper loaded?' : 'Label gap learned')),
+        );
       }
     } catch (e) {
       log('learn failed: $e');
@@ -239,7 +295,9 @@ class _HomePageState extends State<HomePage> {
     if (p == null) return;
     p.setDouble('density', _density);
     p.setDouble('gamma', _gamma);
-    p.setBool('dither', _dither);
+    p.setDouble('contrast', _contrast);
+    p.setString('ditherMode', _ditherMode.name);
+    p.setBool('dither', _ditherMode != DitherMode.threshold);
     p.setBool('lsbFirst', _lsbFirst);
     p.setBool('trim', _trim);
     p.setBool('squeeze', _squeeze);
@@ -258,8 +316,18 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _scan?.cancel();
     _link?.disconnect();
+    _labelText.dispose();
+    _noteTitle.dispose();
+    _noteBody.dispose();
+    _stickerCaption.dispose();
+    _text.dispose();
+    _qr.dispose();
+    _qrCaption.dispose();
+    _listTitle.dispose();
+    _listItems.dispose();
     super.dispose();
   }
 
@@ -269,9 +337,15 @@ class _HomePageState extends State<HomePage> {
     final perms = await [Permission.bluetoothScan, Permission.bluetoothConnect].request();
     if (perms.values.any((p) => !p.isGranted)) {
       log('Bluetooth permission denied');
+      if (mounted && !autoConnect) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bluetooth permission is required to find nearby printers.')),
+        );
+      }
       return;
     }
     await _scan?.cancel();
+    if (!mounted) return;
     setState(() {
       _found.clear();
       _scanning = true;
@@ -280,7 +354,7 @@ class _HomePageState extends State<HomePage> {
     _scan = _ble.scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency).listen((d) {
       if (!d.serviceUuids.any(knownServices.contains)) return;
       if (!_found.containsKey(d.id)) log('found ${d.name} ${d.id} ${d.rssi} dBm');
-      setState(() => _found[d.id] = d);
+      if (mounted) setState(() => _found[d.id] = d);
       if (autoConnect && d.id == want && _link == null && !_busy) _connect(d);
     }, onError: (Object e) => log('scan error: $e'));
     Future.delayed(const Duration(seconds: 12), _stopScan);
@@ -294,6 +368,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _connect(DiscoveredDevice d) async {
     await _stopScan();
     await _link?.disconnect();
+    if (!mounted) return;
     setState(() {
       _link = null;
       _busy = true;
@@ -302,6 +377,7 @@ class _HomePageState extends State<HomePage> {
     try {
       await link.connect();
       link.gapThreshold = _gapThreshold;
+      if (!mounted) return;
       setState(() {
         _link = link;
         _tab = 0;
@@ -311,14 +387,17 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       log('connect failed: $e');
       await link.disconnect();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not connect: $e')));
+      }
     } finally {
-      setState(() => _busy = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _disconnect() async {
     await _link?.disconnect();
-    setState(() => _link = null);
+    if (mounted) setState(() => _link = null);
     log('disconnected');
   }
 
@@ -326,7 +405,7 @@ class _HomePageState extends State<HomePage> {
 
   void _rebuildSoon() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), _rebuild);
+    _debounce = Timer(const Duration(milliseconds: 220), _rebuild);
   }
 
   Future<void> _rebuild() async {
@@ -361,15 +440,27 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           _previewPng = null;
           _bitmap = null;
+          _content = null;
+          _savedRows = 0;
         });
       }
       return;
     }
     src = decorate(src, border: _border, invert: _invert);
-    final (prev, bmp0) = prepare(src, gamma: _gamma, lsbFirst: _lsbFirst, dither: _dither && (_source == Source.image || _source == Source.collage || (_source == Source.label && _labelUsePhoto)));
+    final usePhotoControls = _supportsDither;
+    final activeMode = usePhotoControls ? _ditherMode : DitherMode.threshold;
+    final (prev, bmp0) = prepare(
+      src,
+      gamma: usePhotoControls ? _gamma : 1.0,
+      contrast: usePhotoControls ? _contrast : 1.0,
+      lsbFirst: _lsbFirst,
+      ditherMode: activeMode,
+    );
     final isLabel = _source == Source.label;
+    final rawRows = bmp0.rows;
     var bmp = (_trim && !isLabel) ? trimBlankRows(bmp0) : bmp0;
     if (_squeeze && !isLabel) bmp = collapseBlankRuns(bmp);
+    final saved = (rawRows - bmp.rows).clamp(0, rawRows);
     bmp = isLabel ? bmp : repeat(bmp, _copies);
     final content = bmp;
     if (!isLabel) bmp = feed(bmp, _feedRows);
@@ -379,6 +470,7 @@ class _HomePageState extends State<HomePage> {
       _previewPng = png;
       _bitmap = bmp;
       _content = content;
+      _savedRows = saved;
     });
   }
 
@@ -388,12 +480,14 @@ class _HomePageState extends State<HomePage> {
     final decoded = img.decodeImage(await f.readAsBytes());
     if (decoded == null) return log('could not decode image');
     _photo = img.bakeOrientation(decoded);
-    _rebuild();
+    await _rebuild();
   }
 
   Future<void> _print() async {
     final b = _bitmap;
-    if (b != null) await _printJob(b, label: _source == Source.label, copies: _source == Source.label ? _copies : 1);
+    if (b != null) {
+      await _printJob(b, label: _source == Source.label, copies: _source == Source.label ? _copies : 1);
+    }
   }
 
   void _remember(Bitmap bmp) {
@@ -416,7 +510,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openDoodle() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DoodlePage(strokes: _strokes)));
-    _rebuild();
+    await _rebuild();
   }
 
   Future<void> _pickCollage() async {
@@ -425,13 +519,19 @@ class _HomePageState extends State<HomePage> {
       final d = img.decodeImage(await f.readAsBytes());
       if (d != null) _collage.add(img.bakeOrientation(d));
     }
-    _rebuild();
+    await _rebuild();
   }
 
   void _addToQueue() {
     final c = _content;
     if (c == null || _source == Source.label) return;
     setState(() => _queue.add(c));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Added to queue (${_queue.length} item${_queue.length == 1 ? '' : 's'})'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _printQueue() async {
@@ -455,16 +555,25 @@ class _HomePageState extends State<HomePage> {
     final sw = Stopwatch()..start();
     try {
       for (var i = 0; i < copies; i++) {
-      await link.printBitmap(bmp, density: _density.round(), label: label && _gapThreshold != null, onProgress: (p) {
-        // Throttle UI updates; per-chunk setState made the screen stutter.
-        final now = DateTime.now();
-        if (p < 1 && now.difference(_lastProgress).inMilliseconds < 100) return;
-        _lastProgress = now;
-        if (mounted) setState(() => _progress = (i + p) / copies);
-      });
+        await link.printBitmap(
+          bmp,
+          density: _density.round(),
+          label: label && _gapThreshold != null,
+          onProgress: (p) {
+            final now = DateTime.now();
+            if (p < 1 && now.difference(_lastProgress).inMilliseconds < 100) return;
+            _lastProgress = now;
+            if (mounted) setState(() => _progress = (i + p) / copies);
+          },
+        );
       }
       log('printed ${bmp.rows} rows in ${sw.elapsedMilliseconds} ms');
       _remember(bmp);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Printed ${formatPaperLength(bmp.rows)} cleanly')),
+        );
+      }
     } catch (e) {
       log('print failed: $e');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Print failed: $e')));
@@ -473,25 +582,65 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _cycleThemeMode() {
+    final next = switch (widget.themeMode) {
+      ThemeMode.system => ThemeMode.light,
+      ThemeMode.light => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.system,
+    };
+    widget.onThemeModeChanged?.call(next);
+  }
+
+  void _openAbout() {
+    showAboutPrivacySheet(
+      context,
+      themeMode: widget.themeMode,
+      onThemeModeChanged: (m) => widget.onThemeModeChanged?.call(m),
+    );
+  }
+
   // ---------------- UI ----------------
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final pages = [_createTab, _historyTab, _printerTab, _logTab];
+    final themeIcon = switch (widget.themeMode) {
+      ThemeMode.system => Icons.brightness_auto_rounded,
+      ThemeMode.light => Icons.light_mode_rounded,
+      ThemeMode.dark => Icons.dark_mode_rounded,
+    };
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Thermal Print'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ActionChip(
-              avatar: Icon(_link == null ? Icons.bluetooth_disabled : Icons.bluetooth_connected,
-                  size: 18, color: _link == null ? cs.error : cs.primary),
-              label: Text(_link?.name ?? 'No printer'),
-              onPressed: () => setState(() => _tab = 2),
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.receipt_long_rounded, size: 18, color: cs.onPrimary),
             ),
+            const SizedBox(width: 10),
+            const Text('Thermal Print'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Switch theme (${widget.themeMode.name})',
+            onPressed: _cycleThemeMode,
+            icon: Icon(themeIcon),
           ),
+          IconButton(
+            tooltip: 'About & Privacy',
+            onPressed: _openAbout,
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(child: pages[_tab]()),
@@ -504,19 +653,62 @@ class _HomePageState extends State<HomePage> {
                   ? SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 3, value: _progress == 0 ? null : _progress))
-                  : const Icon(Icons.print),
-              label: Text(_busy ? (_link == null ? 'Connecting…' : '${(_progress * 100).round()}%') : (_link == null ? 'Connect' : 'Print')),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.8,
+                        color: cs.onSecondary,
+                        value: _progress == 0 ? null : _progress,
+                      ),
+                    )
+                  : Icon(_link == null ? Icons.bluetooth_searching_rounded : Icons.print_rounded),
+              label: Text(
+                _busy
+                    ? (_link == null ? 'Connecting…' : '${(_progress * 100).round()}%')
+                    : (_link == null ? 'Connect' : 'Print'),
+              ),
             )
           : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.edit_note), label: 'Create'),
-          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-          NavigationDestination(icon: Icon(Icons.print_outlined), label: 'Printer'),
-          NavigationDestination(icon: Icon(Icons.terminal), label: 'Log'),
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.edit_note_outlined),
+            selectedIcon: Icon(Icons.edit_note_rounded),
+            label: 'Create',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _history.isNotEmpty,
+              label: Text('${_history.length}'),
+              child: const Icon(Icons.history_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _history.isNotEmpty,
+              label: Text('${_history.length}'),
+              child: const Icon(Icons.history_rounded),
+            ),
+            label: 'History',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _link != null,
+              backgroundColor: AppPalette.sage,
+              smallSize: 8,
+              child: const Icon(Icons.print_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _link != null,
+              backgroundColor: AppPalette.sage,
+              smallSize: 8,
+              child: const Icon(Icons.print_rounded),
+            ),
+            label: 'Printer',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.terminal_outlined),
+            selectedIcon: Icon(Icons.terminal_rounded),
+            label: 'Log',
+          ),
         ],
       ),
     );
@@ -524,105 +716,310 @@ class _HomePageState extends State<HomePage> {
 
   Widget _createTab() {
     final bmp = _bitmap;
+    final cs = Theme.of(context).colorScheme;
+    final hasAdjustments = _gamma != 1.0 || _contrast != 1.0 || _border || _invert;
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 100),
       children: [
-        GridView.count(
-          crossAxisCount: 4,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 0.9,
-          children: [for (final src in Source.values) _tile(src)],
+        // Elevated printer status bar
+        PrinterStatusBanner(
+          link: _link,
+          scanning: _scanning,
+          busy: _busy,
+          queueCount: _queue.length,
+          onTap: () => setState(() => _tab = 2),
+          onScan: () {
+            setState(() => _tab = 2);
+            _startScan();
+          },
+          onDisconnect: _disconnect,
+          onQueueTap: _queue.isNotEmpty && _link != null && !_busy ? _printQueue : null,
         ),
-        const SizedBox(height: 8),
-        ..._sourceEditor(),
-        const SizedBox(height: 8),
-        _section('Style', [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            FilterChip(label: const Text('Border'), selected: _border, onSelected: (v) => _set(() => _border = v)),
-            FilterChip(label: const Text('Invert'), selected: _invert, onSelected: (v) => _set(() => _invert = v)),
-            if (_source == Source.image || _source == Source.collage)
-              FilterChip(label: const Text('Dither'), selected: _dither, onSelected: (v) => _set(() => _dither = v)),
-          ]),
-          if (_source == Source.image || _source == Source.collage) _slider('Brightness', _gamma, 0.4, 2.0, (v) => _set(() => _gamma = v), digits: 2),
-          Row(children: [
-            const Text('Copies'),
-            const Spacer(),
-            IconButton(onPressed: _copies > 1 ? () => _set(() => _copies--) : null, icon: const Icon(Icons.remove)),
-            Text('$_copies'),
-            IconButton(onPressed: _copies < 20 ? () => _set(() => _copies++) : null, icon: const Icon(Icons.add)),
-          ]),
-        ]),
-        const SizedBox(height: 8),
-        if (_queue.isNotEmpty)
-          Card(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: ListTile(
-              leading: const Icon(Icons.receipt_long),
-              title: Text('Queue: ${_queue.length} item${_queue.length == 1 ? '' : 's'}'),
-              subtitle: Text('${(_queue.fold<int>(0, (a, b) => a + b.rows + 16) / 8 + _feedRows / 8).toStringAsFixed(0)} mm on one strip, one tear-off'),
-              trailing: Wrap(children: [
-                IconButton(tooltip: 'Clear', onPressed: () => setState(_queue.clear), icon: const Icon(Icons.delete_outline)),
-                FilledButton(onPressed: (_link != null && !_busy) ? _printQueue : null, child: const Text('Print all')),
-              ]),
+        const SizedBox(height: 12),
+
+        // Adaptive creation tiles grid (4x3 on phones, 6x2 on tablets)
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cols = constraints.maxWidth >= 560 ? 6 : 4;
+            return GridView.count(
+              crossAxisCount: cols,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: cols == 6 ? 1.02 : 0.92,
+              children: [
+                for (final src in Source.values) _sourceTile(src),
+                _historyShortcutTile(),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+
+        // Active source editor card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(_source.icon, size: 18, color: _source.accent),
+                    const SizedBox(width: 8),
+                    Text(_source.label, style: Theme.of(context).textTheme.titleSmall),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ..._sourceEditor(),
+              ],
             ),
           ),
-        if (_previewPng != null && bmp != null)
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(children: [
-              Container(
-                color: Colors.white,
+        ),
+
+        // Style & imaging controls card
+        _section(
+          'Style & Imaging',
+          trailing: hasAdjustments
+              ? TextButton(
+                  onPressed: () => _set(() {
+                    _gamma = 1.0;
+                    _contrast = 1.0;
+                    _border = false;
+                    _invert = false;
+                  }),
+                  child: const Text('Reset'),
+                )
+              : null,
+          children: [
+            if (_supportsDither) ...[
+              Text('Dithering', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              SizedBox(
                 width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                child: Image.memory(_previewPng!, gaplessPlayback: true, filterQuality: FilterQuality.none),
+                child: SegmentedButton<DitherMode>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final m in DitherMode.values)
+                      ButtonSegment(value: m, label: Text(m.shortLabel)),
+                  ],
+                  selected: {_ditherMode},
+                  onSelectionChanged: (s) => _set(() => _ditherMode = s.first),
+                ),
               ),
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('${(bmp.rows / 8).toStringAsFixed(0)} mm of paper  ·  ${bmp.rows} rows',
-                        style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 4),
+              Text(_ditherMode.description, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              _slider('Brightness', _gamma, 0.4, 2.0, (v) => _set(() => _gamma = v), digits: 2),
+              _slider('Contrast', _contrast, 0.5, 2.0, (v) => _set(() => _contrast = v), digits: 2),
+              const SizedBox(height: 4),
+            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilterChip(
+                  avatar: const Icon(Icons.crop_square_rounded, size: 16),
+                  label: const Text('Border'),
+                  selected: _border,
+                  onSelected: (v) => _set(() => _border = v),
+                ),
+                FilterChip(
+                  avatar: const Icon(Icons.invert_colors_rounded, size: 16),
+                  label: const Text('Invert'),
+                  selected: _invert,
+                  onSelected: (v) => _set(() => _invert = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Text('Copies', style: TextStyle(fontWeight: FontWeight.w500)),
+                const Spacer(),
+                IconButton.outlined(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _copies > 1 ? () => _set(() => _copies--) : null,
+                  icon: const Icon(Icons.remove, size: 18),
+                ),
+                SizedBox(
+                  width: 36,
+                  child: Text(
+                    '$_copies',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
-                  if (_source != Source.label)
-                    TextButton.icon(onPressed: _addToQueue, icon: const Icon(Icons.playlist_add), label: const Text('Add to queue')),
-                ]),
+                ),
+                IconButton.outlined(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _copies < 20 ? () => _set(() => _copies++) : null,
+                  icon: const Icon(Icons.add, size: 18),
+                ),
+              ],
+            ),
+          ],
+        ),
+
+        // Print queue card
+        if (_queue.isNotEmpty)
+          Card(
+            color: cs.secondaryContainer.withValues(alpha: 0.7),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: cs.secondary,
+                    foregroundColor: cs.onSecondary,
+                    radius: 20,
+                    child: Text('${_queue.length}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Print Queue (${_queue.length} item${_queue.length == 1 ? '' : 's'})',
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(color: cs.onSecondaryContainer),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${formatPaperLength(_queue.fold<int>(0, (a, b) => a + b.rows + 16) + _feedRows)} on one strip, one tear-off',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSecondaryContainer),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Clear queue',
+                    onPressed: () => setState(_queue.clear),
+                    icon: Icon(Icons.delete_outline_rounded, color: cs.onSecondaryContainer),
+                  ),
+                  FilledButton(
+                    onPressed: (_link != null && !_busy) ? _printQueue : null,
+                    child: const Text('Print all'),
+                  ),
+                ],
               ),
-            ]),
+            ),
           ),
+
+        // Tactile thermal receipt preview OR inviting empty state
+        if (_previewPng != null && bmp != null)
+          ThermalReceiptPreview(
+            previewPng: _previewPng!,
+            totalRows: bmp.rows,
+            savedRows: _savedRows,
+            isLabel: _source == Source.label,
+            ditherLabel: _supportsDither ? _ditherMode.label : null,
+            onAddToQueue: _source == Source.label ? null : _addToQueue,
+          )
+        else
+          _emptyPreviewCard(),
       ],
+    );
+  }
+
+  Widget _emptyPreviewCard() {
+    final cs = Theme.of(context).colorScheme;
+    final (IconData icon, String title, String subtitle, String? actionLabel, VoidCallback? action) = switch (_source) {
+      Source.image => (
+          Icons.add_photo_alternate_outlined,
+          'Choose a photo to preview',
+          'Pick from your gallery or camera, or share an image from any app.',
+          'Open Gallery',
+          () => _pickPhoto(ImageSource.gallery),
+        ),
+      Source.collage => (
+          Icons.collections_outlined,
+          'Build a multi-photo strip',
+          'Select two or more photos to arrange into a compact thermal strip.',
+          'Add Photos',
+          _pickCollage,
+        ),
+      Source.doodle => (
+          Icons.draw_outlined,
+          'Sketch something quick',
+          'Draw with your finger on the pad and print it straight to thermal paper.',
+          'Open Drawing Pad',
+          _openDoodle,
+        ),
+      _ => (
+          Icons.receipt_long_outlined,
+          'Nothing to preview yet',
+          'Enter some text above to see your live 58 mm thermal receipt preview.',
+          null,
+          null,
+        ),
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        child: Column(
+          children: [
+            CircleAvatar(
+              radius: 26,
+              backgroundColor: cs.surfaceContainer,
+              child: Icon(icon, size: 26, color: cs.primary),
+            ),
+            const SizedBox(height: 12),
+            Text(title, style: Theme.of(context).textTheme.titleSmall, textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            Text(subtitle, style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
+            if (actionLabel != null && action != null) ...[
+              const SizedBox(height: 14),
+              FilledButton.tonal(onPressed: action, child: Text(actionLabel)),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
   List<Widget> _sourceEditor() {
     final fontControls = <Widget>[
       _slider('Size', _fontSize, 14, 96, (v) => _set(() => _fontSize = v)),
-      Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SegmentedButton<FontChoice>(
-          segments: const [
-            ButtonSegment(value: FontChoice.sans, label: Text('Sans')),
-            ButtonSegment(value: FontChoice.serif, label: Text('Serif')),
-            ButtonSegment(value: FontChoice.mono, label: Text('Mono')),
-          ],
-          selected: {_font},
-          onSelectionChanged: (s) => _set(() => _font = s.first),
-        ),
-        FilterChip(label: const Text('Bold'), selected: _bold, onSelected: (v) => _set(() => _bold = v)),
-      ]),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SegmentedButton<FontChoice>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: FontChoice.sans, label: Text('Sans')),
+              ButtonSegment(value: FontChoice.serif, label: Text('Serif')),
+              ButtonSegment(value: FontChoice.mono, label: Text('Mono')),
+            ],
+            selected: {_font},
+            onSelectionChanged: (s) => _set(() => _font = s.first),
+          ),
+          FilterChip(
+            label: const Text('Bold'),
+            selected: _bold,
+            onSelected: (v) => _set(() => _bold = v),
+          ),
+        ],
+      ),
     ];
+
     switch (_source) {
       case Source.text:
         return [
           _field(_text, 'Text', lines: 5),
+          const SizedBox(height: 4),
           ...fontControls,
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           SegmentedButton<TextAlign>(
+            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: TextAlign.left, icon: Icon(Icons.format_align_left)),
-              ButtonSegment(value: TextAlign.center, icon: Icon(Icons.format_align_center)),
-              ButtonSegment(value: TextAlign.right, icon: Icon(Icons.format_align_right)),
+              ButtonSegment(value: TextAlign.left, icon: Icon(Icons.format_align_left_rounded)),
+              ButtonSegment(value: TextAlign.center, icon: Icon(Icons.format_align_center_rounded)),
+              ButtonSegment(value: TextAlign.right, icon: Icon(Icons.format_align_right_rounded)),
             ],
             selected: {_align},
             onSelectionChanged: (s) => _set(() => _align = s.first),
@@ -631,100 +1028,163 @@ class _HomePageState extends State<HomePage> {
       case Source.banner:
         return [
           _field(_text, 'Banner text', lines: 2),
-          const Text('Prints along the paper strip, as tall as the paper is wide.'),
-          Wrap(spacing: 6, children: [
-            FilterChip(label: const Text('Bold'), selected: _bold, onSelected: (v) => _set(() => _bold = v)),
-          ]),
+          const SizedBox(height: 6),
+          Text(
+            'Prints along the paper strip, as tall as the 48 mm print head.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilterChip(label: const Text('Bold'), selected: _bold, onSelected: (v) => _set(() => _bold = v)),
+            ],
+          ),
         ];
       case Source.image:
         return [
-          Row(children: [
-            Expanded(
-              child: FilledButton.tonalIcon(
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
                   onPressed: () => _pickPhoto(ImageSource.gallery),
                   icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery')),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.tonalIcon(
+                  label: Text(_photo == null ? 'Gallery' : 'Change photo'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
                   onPressed: () => _pickPhoto(ImageSource.camera),
                   icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera')),
-            ),
-          ]),
+                  label: const Text('Camera'),
+                ),
+              ),
+            ],
+          ),
         ];
       case Source.qr:
-        return [_field(_qr, 'Link or text', lines: 2), _field(_qrCaption, 'Caption (optional)')];
+        return [
+          _field(_qr, 'Link or text', lines: 2),
+          _field(_qrCaption, 'Caption (optional)'),
+        ];
       case Source.note:
         return [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final t in NoteTemplate.values)
-              ChoiceChip(label: Text(t.label), selected: _note == t, onSelected: (_) => _set(() => _note = t)),
-          ]),
-          _field(_noteTitle, switch (_note) {
-            NoteTemplate.giftTag => 'To',
-            NoteTemplate.nameBadge => 'Name',
-            NoteTemplate.receipt => 'Shop name',
-            _ => 'Title',
-          }),
-          _field(_noteBody, switch (_note) {
-            NoteTemplate.giftTag => 'From',
-            NoteTemplate.nameBadge => 'Subtitle',
-            NoteTemplate.receipt => 'Lines, e.g. "Coffee 3.50"',
-            _ => 'Note',
-          }, lines: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final t in NoteTemplate.values)
+                ChoiceChip(
+                  label: Text(t.label),
+                  selected: _note == t,
+                  onSelected: (_) => _set(() => _note = t),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _field(
+            _noteTitle,
+            switch (_note) {
+              NoteTemplate.giftTag => 'To',
+              NoteTemplate.nameBadge => 'Name',
+              NoteTemplate.receipt => 'Shop name',
+              _ => 'Title',
+            },
+          ),
+          _field(
+            _noteBody,
+            switch (_note) {
+              NoteTemplate.giftTag => 'From',
+              NoteTemplate.nameBadge => 'Subtitle',
+              NoteTemplate.receipt => 'Lines, e.g. "Coffee 3.50"',
+              _ => 'Note',
+            },
+            lines: 6,
+          ),
         ];
       case Source.sticker:
         return [
-          Wrap(spacing: 4, runSpacing: 4, children: [
-            for (final ic in stickerIcons)
-              IconButton.filledTonal(
-                isSelected: _sticker == ic,
-                onPressed: () => _set(() => _sticker = ic),
-                icon: Icon(ic),
-              ),
-          ]),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final ic in stickerIcons)
+                IconButton.filledTonal(
+                  isSelected: _sticker == ic,
+                  onPressed: () => _set(() => _sticker = ic),
+                  icon: Icon(ic),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
           _field(_stickerCaption, 'Caption (optional)'),
-          FilterChip(label: const Text('Rounded outline'), selected: _stickerOutline, onSelected: (v) => _set(() => _stickerOutline = v)),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilterChip(
+              label: const Text('Rounded outline'),
+              selected: _stickerOutline,
+              onSelected: (v) => _set(() => _stickerOutline = v),
+            ),
+          ),
         ];
       case Source.doodle:
         return [
-          FilledButton.tonalIcon(
-              onPressed: _openDoodle, icon: const Icon(Icons.brush), label: Text(_strokes.isEmpty ? 'Open drawing pad' : 'Keep drawing')),
-          if (_strokes.isNotEmpty)
-            TextButton.icon(
-                onPressed: () {
-                  _strokes.clear();
-                  _rebuild();
-                },
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Clear drawing')),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: _openDoodle,
+                  icon: const Icon(Icons.brush_rounded),
+                  label: Text(_strokes.isEmpty ? 'Open drawing pad' : 'Keep drawing (${_strokes.length})'),
+                ),
+              ),
+              if (_strokes.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                IconButton.outlined(
+                  tooltip: 'Clear drawing',
+                  onPressed: () {
+                    _strokes.clear();
+                    _rebuild();
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ],
+          ),
         ];
       case Source.collage:
         return [
-          Row(children: [
-            Expanded(
-              child: FilledButton.tonalIcon(
-                  onPressed: _pickCollage, icon: const Icon(Icons.add_photo_alternate_outlined), label: Text('Add photos (${_collage.length})')),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-                tooltip: 'Clear',
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: _pickCollage,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text('Add photos (${_collage.length})'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: 'Clear collage',
                 onPressed: _collage.isEmpty
                     ? null
                     : () {
                         _collage.clear();
                         _rebuild();
                       },
-                icon: const Icon(Icons.delete_outline)),
-          ]),
-          const SizedBox(height: 6),
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           SegmentedButton<int>(
+            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: 1, label: Text('1 column')),
-              ButtonSegment(value: 2, label: Text('2 columns')),
-              ButtonSegment(value: 3, label: Text('3 columns')),
+              ButtonSegment(value: 1, label: Text('1 col')),
+              ButtonSegment(value: 2, label: Text('2 cols')),
+              ButtonSegment(value: 3, label: Text('3 cols')),
             ],
             selected: {_collageCols},
             onSelectionChanged: (v) => _set(() => _collageCols = v.first),
@@ -732,26 +1192,51 @@ class _HomePageState extends State<HomePage> {
         ];
       case Source.label:
         return [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final sz in labelSizes)
-              ChoiceChip(
-                label: Text('${sz.$1}×${sz.$2} mm'),
-                selected: _labelSize == sz,
-                onSelected: (_) => _set(() => _labelSize = sz),
-              ),
-          ]),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final sz in labelSizes)
+                ChoiceChip(
+                  label: Text('${sz.$1}×${sz.$2} mm'),
+                  selected: _labelSize == sz,
+                  onSelected: (_) => _set(() => _labelSize = sz),
+                ),
+            ],
+          ),
           const SizedBox(height: 6),
           _field(_labelText, 'Label text', lines: 4),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            FilterChip(label: const Text('Use photo'), selected: _labelUsePhoto, onSelected: (v) => _set(() => _labelUsePhoto = v)),
-            FilterChip(label: const Text('Add QR'), selected: _labelQr, onSelected: (v) => _set(() => _labelQr = v)),
-            FilterChip(label: const Text('Bold'), selected: _bold, onSelected: (v) => _set(() => _bold = v)),
-          ]),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Use photo'),
+                selected: _labelUsePhoto,
+                onSelected: (v) => _set(() => _labelUsePhoto = v),
+              ),
+              FilterChip(
+                label: const Text('Add QR'),
+                selected: _labelQr,
+                onSelected: (v) => _set(() => _labelQr = v),
+              ),
+              FilterChip(
+                label: const Text('Bold'),
+                selected: _bold,
+                onSelected: (v) => _set(() => _bold = v),
+              ),
+            ],
+          ),
           if (_labelUsePhoto)
-            TextButton.icon(
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
                 onPressed: () => _pickPhoto(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined),
-                label: Text(_photo == null ? 'Pick image (or share one from another app)' : 'Change image')),
+                label: Text(_photo == null ? 'Pick image (or share from another app)' : 'Change image'),
+              ),
+            ),
           if (_labelQr) _field(_qr, 'QR link or text'),
           _slider('Text size', _fontSize, 14, 72, (v) => _set(() => _fontSize = v)),
           Text(
@@ -769,8 +1254,11 @@ class _HomePageState extends State<HomePage> {
         ];
       case Source.test:
         return [
-          const Text('The solid block should print on the LEFT and the arrow should point LEFT. '
-              'If not, flip "Bit order" in the Printer tab.'),
+          Text(
+            'The solid block should print on the LEFT and the arrow should point LEFT. '
+            'If not, flip "Bit order: LSB first" in the Printer tab.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.45),
+          ),
         ];
     }
   }
@@ -778,172 +1266,404 @@ class _HomePageState extends State<HomePage> {
   Widget _printerTab() {
     final cs = Theme.of(context).colorScheme;
     final link = _link;
+
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
       children: [
         if (link != null)
-          Card(
-            color: cs.primaryContainer,
-            child: ListTile(
-              leading: const Icon(Icons.print),
-              title: Text(link.name),
-              subtitle: Text('${link.device.id}  ·  ${link.dialect.name}'),
-              trailing: Wrap(children: [
-                IconButton(tooltip: 'Status', onPressed: link.requestStatus, icon: const Icon(Icons.battery_std)),
-                IconButton(tooltip: 'Disconnect', onPressed: _busy ? null : _disconnect, icon: const Icon(Icons.link_off)),
-              ]),
+          ValueListenableBuilder<PrinterStatus?>(
+            valueListenable: link.status,
+            builder: (context, status, _) => Card(
+              color: cs.primaryContainer.withValues(alpha: 0.65),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: cs.primary,
+                          foregroundColor: cs.onPrimary,
+                          child: const Icon(Icons.print_rounded),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(link.name, style: Theme.of(context).textTheme.titleMedium),
+                              Text(
+                                '${link.device.id}  ·  ${link.dialect == Dialect.mxw ? 'MXW01 (22 21)' : 'Classic (51 78)'}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Refresh status',
+                          onPressed: link.requestStatus,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                        IconButton(
+                          tooltip: 'Disconnect',
+                          onPressed: _busy ? null : _disconnect,
+                          icon: const Icon(Icons.link_off_rounded),
+                        ),
+                      ],
+                    ),
+                    if (status != null) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          if (status.battery != null)
+                            Chip(
+                              avatar: const Icon(Icons.battery_std_rounded, size: 16),
+                              label: Text('Battery ${status.battery}%'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          if (status.temperature != null)
+                            Chip(
+                              avatar: const Icon(Icons.thermostat_rounded, size: 16),
+                              label: Text('${status.temperature}°C'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          if (status.warning != null)
+                            Chip(
+                              avatar: Icon(Icons.warning_amber_rounded, size: 16, color: cs.onErrorContainer),
+                              backgroundColor: cs.errorContainer,
+                              label: Text(status.warning!, style: TextStyle(color: cs.onErrorContainer)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
-        Row(children: [
-          Text('Nearby printers', style: Theme.of(context).textTheme.titleSmall),
-          const Spacer(),
-          _scanning
-              ? const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-              : TextButton.icon(
-                  onPressed: _busy ? null : _startScan, icon: const Icon(Icons.bluetooth_searching), label: const Text('Scan')),
-        ]),
+
+        // Nearby Bluetooth devices
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 0, 4),
+          child: Row(
+            children: [
+              Text('Nearby Bluetooth Printers', style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              _scanning
+                  ? TextButton.icon(
+                      onPressed: _stopScan,
+                      icon: const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      label: const Text('Stop'),
+                    )
+                  : FilledButton.tonalIcon(
+                      onPressed: _busy ? null : _startScan,
+                      icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
+                      label: const Text('Scan'),
+                    ),
+            ],
+          ),
+        ),
         if (_found.isEmpty && !_scanning)
-          const Padding(padding: EdgeInsets.all(8), child: Text('Turn the printer on and tap Scan.')),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(Icons.bluetooth_rounded, color: cs.primary),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text('Power on your thermal printer and tap Scan. Uses Bluetooth LE only — no account or internet required.'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         for (final d in _found.values)
           if (d.id != link?.device.id)
             Card(
               child: ListTile(
                 leading: _SignalIcon(d.rssi),
-                title: Text(d.name.isEmpty ? 'Unnamed' : d.name),
+                title: Text(d.name.isEmpty ? 'Unnamed printer' : d.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text('${d.id}  ·  ${d.rssi} dBm'),
-                trailing: _busy ? null : const Icon(Icons.chevron_right),
+                trailing: _busy ? null : const Icon(Icons.chevron_right_rounded),
                 onTap: _busy ? null : () => _connect(d),
               ),
             ),
-        const SizedBox(height: 12),
-        _section('Print settings', [
-          _slider('Density', _density, 0, 100, (v) => _set(() => _density = v, rebuild: false)),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Trim blank space'),
-            subtitle: const Text('Cut empty rows above and below the content'),
-            value: _trim,
-            onChanged: (v) => _set(() => _trim = v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Squeeze gaps'),
-            subtitle: const Text('Shorten long blank stretches inside the content'),
-            value: _squeeze,
-            onChanged: (v) => _set(() => _squeeze = v),
-          ),
-          _slider('Tear-off feed (mm)', _feedRows / 8, 0, 25, (v) => _set(() => _feedRows = (v * 8).round())),
-          Row(children: [
-            const Expanded(
-              child: Text('Print the ruler, tear it off, and set the feed to the number at the torn edge. '
-                  'That is the exact gap between the print head and the tear bar.'),
+
+        const SizedBox(height: 8),
+
+        // Print settings
+        _section(
+          'Print Settings',
+          children: [
+            _slider('Density (heat)', _density, 0, 100, (v) => _set(() => _density = v, rebuild: false)),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Trim blank space'),
+              subtitle: const Text('Cut empty rows above and below content'),
+              value: _trim,
+              onChanged: (v) => _set(() => _trim = v),
             ),
-            TextButton(onPressed: (link != null && !_busy) ? _printRuler : null, child: const Text('Print ruler')),
-          ]),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Label gap paper'),
-            subtitle: Text(_gapThreshold == null ? 'Not learned' : 'Learned (sensor level $_gapThreshold)'),
-            trailing: FilledButton.tonal(
-              onPressed: (link != null && link.dialect.name == 'mxw' && !_busy) ? _learnGap : null,
-              child: const Text('Learn label gap'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Squeeze gaps'),
+              subtitle: const Text('Shorten long blank stretches inside content'),
+              value: _squeeze,
+              onChanged: (v) => _set(() => _squeeze = v),
             ),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Bit order: LSB first'),
-            subtitle: const Text('Flip if the test pattern prints scrambled'),
-            value: _lsbFirst,
-            onChanged: (v) => _set(() => _lsbFirst = v),
-          ),
-        ]),
+            _slider('Tear-off feed (mm)', _feedRows / 8, 0, 25, (v) => _set(() => _feedRows = (v * 8).round())),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Print the ruler, tear it off, and set the feed to the number at the torn edge.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: (link != null && !_busy) ? _printRuler : null,
+                  child: const Text('Print ruler'),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Label gap paper'),
+              subtitle: Text(_gapThreshold == null ? 'Not learned' : 'Learned (sensor level $_gapThreshold)'),
+              trailing: FilledButton.tonal(
+                onPressed: (link != null && link.dialect == Dialect.mxw && !_busy) ? _learnGap : null,
+                child: const Text('Learn gap'),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Bit order: LSB first'),
+              subtitle: const Text('Flip if the test pattern prints scrambled'),
+              value: _lsbFirst,
+              onChanged: (v) => _set(() => _lsbFirst = v),
+            ),
+          ],
+        ),
+
+        // Appearance & About
+        _section(
+          'Appearance & Privacy',
+          children: [
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_rounded, size: 16), label: Text('System')),
+                  ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_rounded, size: 16), label: Text('Light')),
+                  ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_rounded, size: 16), label: Text('Dark')),
+                ],
+                selected: {widget.themeMode},
+                onSelectionChanged: (s) => widget.onThemeModeChanged?.call(s.first),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.verified_user_outlined, color: cs.tertiary),
+              title: const Text('About & Privacy'),
+              subtitle: const Text('100% offline, Bluetooth-only, MIT open source'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _openAbout,
+            ),
+          ],
+        ),
       ],
     );
   }
 
   Widget _historyTab() {
+    final cs = Theme.of(context).colorScheme;
     if (_history.isEmpty) {
-      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Prints you make show up here, ready to print again.')));
-    }
-    return GridView.builder(
-      padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.7),
-      itemCount: _history.length,
-      itemBuilder: (_, i) {
-        final h = _history[i];
-        final when = DateTime.fromMillisecondsSinceEpoch(h['t'] as int);
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          margin: EdgeInsets.zero,
-          child: InkWell(
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              builder: (ctx) => SafeArea(
-                child: Wrap(children: [
-                  ListTile(
-                    leading: const Icon(Icons.print),
-                    title: const Text('Print again'),
-                    enabled: _link != null && !_busy,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _reprint(h);
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.delete_outline),
-                    title: const Text('Delete'),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() => _history.removeAt(i));
-                      _prefs?.setString('history', jsonEncode(_history));
-                    },
-                  ),
-                ]),
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 32,
+                backgroundColor: cs.surfaceContainer,
+                child: Icon(Icons.history_rounded, size: 32, color: cs.primary),
               ),
-            ),
-            child: Column(children: [
-              Expanded(
-                child: Container(
-                  color: Colors.white,
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(4),
-                  child: Image.memory(base64Decode(h['png'] as String), fit: BoxFit.contain, gaplessPlayback: true),
+              const SizedBox(height: 14),
+              Text('No print history yet', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'Everything you print is saved locally on your device so you can reprint with one tap.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 640 ? 4 : (constraints.maxWidth >= 420 ? 3 : 2);
+        return GridView.builder(
+          padding: const EdgeInsets.all(14),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.72,
+          ),
+          itemCount: _history.length,
+          itemBuilder: (_, i) {
+            final h = _history[i];
+            final when = DateTime.fromMillisecondsSinceEpoch(h['t'] as int);
+            return Card(
+              clipBehavior: Clip.antiAlias,
+              margin: EdgeInsets.zero,
+              child: InkWell(
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  builder: (ctx) => SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.print_rounded),
+                          title: const Text('Print again'),
+                          subtitle: Text(_link == null ? 'Connect a printer first' : 'Send to ${_link!.name}'),
+                          enabled: _link != null && !_busy,
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _reprint(h);
+                          },
+                        ),
+                        ListTile(
+                          leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+                          title: Text('Delete from history', style: TextStyle(color: cs.error)),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            setState(() => _history.removeAt(i));
+                            _prefs?.setString('history', jsonEncode(_history));
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        color: AppPalette.thermalPaper,
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(8),
+                        child: Image.memory(
+                          base64Decode(h['png'] as String),
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.none,
+                          gaplessPlayback: true,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(Icons.schedule_rounded, size: 12, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '${when.month}/${when.day} ${when.hour}:${when.minute.toString().padLeft(2, '0')}',
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.all(4),
-                child: Text('${when.month}/${when.day} ${when.hour}:${when.minute.toString().padLeft(2, '0')}',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ),
-            ]),
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  Widget _logTab() => Column(children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: _log.reversed.join('\n')));
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Log copied')));
-            },
-            icon: const Icon(Icons.copy),
-            label: const Text('Copy log'),
+  Widget _logTab() {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Text('BLE & Protocol Log', style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              if (_log.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(_log.clear),
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                  label: const Text('Clear'),
+                ),
+              TextButton.icon(
+                onPressed: _log.isEmpty
+                    ? null
+                    : () async {
+                        await Clipboard.setData(ClipboardData(text: _log.reversed.join('\n')));
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Log copied')));
+                        }
+                      },
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copy'),
+              ),
+            ],
           ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: _log.length,
-            itemBuilder: (_, i) => Text(_log[i], style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Card(
+              margin: EdgeInsets.zero,
+              color: cs.surfaceContainer,
+              child: _log.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Bluetooth and printer frames will appear here.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: _log.length,
+                      itemBuilder: (_, i) => Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          _log[i],
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.35),
+                        ),
+                      ),
+                    ),
+            ),
           ),
-        ),
-      ]);
+        ],
+      ),
+    );
+  }
 
   // ---------------- helpers ----------------
 
@@ -953,28 +1673,116 @@ class _HomePageState extends State<HomePage> {
     if (rebuild) _rebuildSoon();
   }
 
-  Widget _tile(Source src) {
+  Widget _sourceTile(Source src) {
     final selected = _source == src;
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = src.accent;
+
     return Material(
-      color: selected ? src.color : src.color.withValues(alpha: 0.35),
-      borderRadius: BorderRadius.circular(18),
+      color: selected
+          ? accent.withValues(alpha: isDark ? 0.28 : 0.16)
+          : cs.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? accent : cs.outlineVariant,
+          width: selected ? 1.8 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
         onTap: () {
           setState(() => _source = src);
           _rebuild();
         },
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: Colors.white.withValues(alpha: selected ? 0.9 : 0.6),
-            child: Icon(src.icon, color: Colors.black87),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: selected ? accent : accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  src.icon,
+                  size: 20,
+                  color: selected ? Colors.white : (isDark ? accent.withValues(alpha: 0.95) : accent),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                src.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(src.label,
-              style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? Colors.black : cs.onSurface)),
-        ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _historyShortcutTile() {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    const accent = Color(0xFF4A6B7C);
+
+    return Material(
+      color: cs.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: cs.outlineVariant, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => setState(() => _tab = 1),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Badge(
+                isLabelVisible: _history.isNotEmpty,
+                label: Text('${_history.length}'),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.history_rounded, size: 20, color: accent),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'History',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -986,25 +1794,45 @@ class _HomePageState extends State<HomePage> {
           minLines: 1,
           maxLines: lines,
           onChanged: (_) => _rebuildSoon(),
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          decoration: InputDecoration(labelText: label),
         ),
       );
 
-  Widget _section(String title, List<Widget> children) => Card(
+  Widget _section(String title, {Widget? trailing, required List<Widget> children}) => Card(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: Theme.of(context).textTheme.titleSmall),
-            ...children,
-          ]),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleSmall),
+                  const Spacer(),
+                  if (trailing != null) trailing,
+                ],
+              ),
+              const SizedBox(height: 6),
+              ...children,
+            ],
+          ),
         ),
       );
 
   Widget _slider(String label, double v, double min, double max, ValueChanged<double> onChanged, {int digits = 0}) =>
-      Row(children: [
-        SizedBox(width: 140, child: Text('$label  ${v.toStringAsFixed(digits)}')),
-        Expanded(child: Slider(value: v.clamp(min, max), min: min, max: max, onChanged: onChanged)),
-      ]);
+      Row(
+        children: [
+          SizedBox(
+            width: 132,
+            child: Text(
+              '$label  ${v.toStringAsFixed(digits)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+          ),
+          Expanded(
+            child: Slider(value: v.clamp(min, max), min: min, max: max, onChanged: onChanged),
+          ),
+        ],
+      );
 }
 
 class _SignalIcon extends StatelessWidget {
@@ -1012,11 +1840,21 @@ class _SignalIcon extends StatelessWidget {
   final int rssi;
 
   @override
-  Widget build(BuildContext context) => Icon(rssi > -60
-      ? Icons.signal_cellular_4_bar
-      : rssi > -75
-          ? Icons.signal_cellular_alt
-          : Icons.signal_cellular_alt_1_bar);
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CircleAvatar(
+      backgroundColor: cs.surfaceContainer,
+      child: Icon(
+        rssi > -60
+            ? Icons.signal_cellular_4_bar
+            : rssi > -75
+                ? Icons.signal_cellular_alt
+                : Icons.signal_cellular_alt_1_bar,
+        color: cs.primary,
+        size: 20,
+      ),
+    );
+  }
 }
 
 class DoodlePage extends StatefulWidget {
@@ -1029,28 +1867,83 @@ class DoodlePage extends StatefulWidget {
 
 class _DoodlePageState extends State<DoodlePage> {
   double _pen = 6;
+  static const _presets = <(String, double)>[
+    ('Fine', 3),
+    ('Medium', 7),
+    ('Bold', 14),
+    ('Marker', 24),
+  ];
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Draw'), actions: [
-          IconButton(
-            tooltip: 'Undo',
-            onPressed: widget.strokes.isEmpty ? null : () => setState(widget.strokes.removeLast),
-            icon: const Icon(Icons.undo),
+        appBar: AppBar(
+          title: const Text('Drawing Pad'),
+          actions: [
+            IconButton(
+              tooltip: 'Undo',
+              onPressed: widget.strokes.isEmpty ? null : () => setState(widget.strokes.removeLast),
+              icon: const Icon(Icons.undo_rounded),
+            ),
+            IconButton(
+              tooltip: 'Clear',
+              onPressed: widget.strokes.isEmpty ? null : () => setState(widget.strokes.clear),
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              children: [
+                DoodlePad(strokes: widget.strokes, penWidth: _pen, onChanged: () => setState(() {})),
+                const SizedBox(height: 14),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final p in _presets)
+                              ChoiceChip(
+                                label: Text(p.$1),
+                                selected: (_pen - p.$2).abs() < 1.5,
+                                onSelected: (_) => setState(() => _pen = p.$2),
+                              ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Text('Pen ${_pen.round()} px', style: const TextStyle(fontWeight: FontWeight.w500)),
+                            Expanded(
+                              child: Slider(
+                                value: _pen,
+                                min: 2,
+                                max: 30,
+                                onChanged: (v) => setState(() => _pen = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          IconButton(tooltip: 'Clear', onPressed: () => setState(widget.strokes.clear), icon: const Icon(Icons.delete_outline)),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
-        ]),
-        body: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(children: [
-            DoodlePad(strokes: widget.strokes, penWidth: _pen, onChanged: () => setState(() {})),
-            const SizedBox(height: 12),
-            Row(children: [
-              const Text('Pen'),
-              Expanded(child: Slider(value: _pen, min: 2, max: 30, onChanged: (v) => setState(() => _pen = v))),
-            ]),
-          ]),
         ),
       );
 }

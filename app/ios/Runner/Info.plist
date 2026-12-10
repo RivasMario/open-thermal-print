@@ -66,11 +66,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Bluetooth is used to find and print to your thermal printer.</string>
+	<string>Open Thermal Print uses Bluetooth to discover and print directly to nearby mini thermal printers. No internet connection or cloud service is used.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Pick photos to print.</string>
+	<string>Open Thermal Print accesses your photo library so you can select photos and collages to print on your thermal printer.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to print.</string>
+	<string>Open Thermal Print uses the camera when you choose to take a photo directly for thermal printing.</string>
 </dict>
 </plist>

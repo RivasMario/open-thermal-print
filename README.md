@@ -13,15 +13,16 @@ Early. Protocol mapping in progress.
 - [x] Print path for both dialects (`51 78` classic cat printers, `22 21` MXW01 family)
 - [ ] Label gap paper: implemented, needs a hardware test
 - [x] Notes (sticky, gift tag, name badge, dated, receipt), stickers, doodle, collage, print history
-- [x] Paper savers: trim, squeeze gaps, print queue, tear-off ruler
+- [x] Paper savers: trim, squeeze gaps, print queue, tear-off ruler, live mm paper-saved preview
+- [x] Tactile Material 3 stationery UI (light/dark/system theme, serrated thermal-receipt preview, Atkinson / Floyd-Steinberg / Threshold dithering, adaptive icon, About & Privacy sheet)
 - [ ] Gray (4-bit) photo mode: pixel layout not decoded yet
-- [x] CI: Python tools, Android APK, iOS unsigned build
+- [x] CI & release workflows: Python tools, Android APK + AAB, iOS unsigned build, tag-based GitHub Releases
 - [ ] Decode the remaining commands (`B7`–`BC`, `D0`–`D6`, `F0`–`F6`)
-- [ ] Desktop CLI: print an image / text from Linux, macOS, Windows (`tools/`)
+- [x] Desktop CLI: `otp` (`scan`, `print-image`, `print-text`, `feed`, `status`, dry-run previews) in `tools/`
 - [x] Verified on hardware: MXW01 prints (2026-12-10)
 - [x] Android app: text, photo, QR, checklist, banner; trims blank paper; Bluetooth-only permissions
-- [ ] iOS build
-- [ ] Store release (F-Droid, Play Store, App Store)
+- [x] Store release kit: [PRIVACY_POLICY.md](PRIVACY_POLICY.md), Fastlane metadata, and [docs/STORE_RELEASE.md](docs/STORE_RELEASE.md) (Google Play, Apple App Store, F-Droid)
+- [ ] Store submission (F-Droid, Play Store, App Store)
 
 ## Repository layout
 
@@ -29,7 +30,10 @@ Early. Protocol mapping in progress.
 |---|---|
 | `docs/PROTOCOL.md` | The BLE protocol, written up from our own analysis and captures |
 | `docs/PRIVACY_AUDIT.md` | What the vendor apps collect and where they send it |
-| `tools/otp/` | Python reference implementation (frame builder, CRC, BLE transport) |
+| `docs/STORE_RELEASE.md` | Play Store, Apple App Store, and F-Droid publishing checklist |
+| `PRIVACY_POLICY.md` | Plain-English zero-data privacy policy for store listings |
+| `fastlane/metadata/` | Play Store & F-Droid store descriptions and changelogs |
+| `tools/otp/` | Python reference implementation & `otp` desktop CLI (frame builder, CRC, imaging, BLE transport) |
 
 ## Clean-room policy
 

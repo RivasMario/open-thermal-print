@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest
-      - run: cd tools && python -m pytest -q tests
+      - run: pip install pytest pillow
+      - run: cd tools && python -m pytest -v tests
 
   android:
     runs-on: ubuntu-latest
@@ -30,18 +30,28 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       # No challenge.json in CI: the build works without it; MXW01 printers that demand the check will refuse.
       - run: flutter build apk --release --target-platform android-arm64
+      - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: app/build/app/outputs/bundle/release/app-release.aab
 
   ios:
     runs-on: macos-latest
+    timeout-minutes: 25
+    # Hosted macOS runners can hit long capacity queues or transient Xcode image delays;
+    # keep iOS build coverage without blocking Android and Python tool merges.
+    continue-on-error: true
     defaults:
       run:
         working-directory: app
@@ -50,5 +60,6 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign

@@ -1,0 +1,18 @@
+Open Thermal Print is a clean-room, open-source, tracker-free app for pocket Bluetooth LE 58 mm thermal printers (often called "cat printers", including classic 51 78 models and 22 21 models such as the MXW01 / V5X family).
+
+Features:
+- Print photos with Floyd-Steinberg dithering, gamma control, and monochrome preview
+- Compose styled text, sticky notes, gift tags, name badges, dated notes, and receipts
+- Build checklists, QR codes with captions, vertical banners, stickers, freehand doodles, and multi-photo collages
+- Label sizing with gap-sensor learning support (22 21 printers)
+- Paper savers: automatic blank margin trimming, vertical gap squeezing, print queue batching, and a tear-off distance ruler
+- Share images directly from other apps into Open Thermal Print
+- Works with both 51 78 ("cat printer") and 22 21 (MXW01 / V5X) BLE dialects
+
+Privacy first:
+- No INTERNET permission on Android
+- Zero ads, zero analytics, zero accounts, zero vendor phone-home checks
+- All image processing runs strictly on your device
+
+Compatibility note:
+Most classic 51 78 and unchallenged 22 21 printers work out of the box. Some MXW01 firmware revisions require a vendor-specific B3 challenge response; public builds omit vendor secrets for clean-room compliance.

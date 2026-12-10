@@ -1,1 +1,5 @@
-"""open-thermal-print reference implementation."""
+"""open-thermal-print desktop CLI and reference protocol implementation."""
+
+from . import frame, imaging
+
+__all__ = ["frame", "imaging"]

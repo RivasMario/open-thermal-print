@@ -1,11 +1,72 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 
 import 'challenge.dart';
 import 'imaging.dart';
 import 'protocol.dart';
+
+/// Parsed live status reported by a connected printer.
+class PrinterStatus {
+  const PrinterStatus({
+    this.battery,
+    this.temperature,
+    this.outOfPaper = false,
+    this.overheated = false,
+    this.lowBattery = false,
+    this.coverOpen = false,
+  });
+
+  /// Battery percentage (0..100) when reported by the printer.
+  final int? battery;
+
+  /// Print-head temperature in °C when reported by the printer.
+  final int? temperature;
+  final bool outOfPaper;
+  final bool overheated;
+  final bool lowBattery;
+  final bool coverOpen;
+
+  /// Human-readable alert when an error condition is active, or null if healthy.
+  String? get warning {
+    if (outOfPaper) return 'Out of paper';
+    if (coverOpen) return 'Cover open';
+    if (overheated) return 'Overheated';
+    if (lowBattery) return 'Low battery';
+    return null;
+  }
+
+  bool get hasWarning => warning != null;
+}
+
+/// Decode a status reply frame for either supported dialect.
+PrinterStatus? parsePrinterStatus(Dialect dialect, Frame frame) {
+  if (dialect == Dialect.mxw && frame.cmd == 0xA1 && frame.data.length >= 8) {
+    final bat = frame.data[3];
+    final temp = frame.data[4];
+    final errFlag = frame.data[6];
+    final errCode = frame.data[7];
+    return PrinterStatus(
+      battery: (bat >= 0 && bat <= 100) ? bat : null,
+      temperature: (temp > 0 && temp < 120) ? temp : null,
+      outOfPaper: errFlag != 0 && (errCode == 1 || errCode == 9),
+      overheated: errFlag != 0 && errCode == 4,
+      lowBattery: errFlag != 0 && errCode == 8,
+    );
+  }
+  if (dialect == Dialect.catPrinter && frame.cmd == 0xA3 && frame.data.isNotEmpty) {
+    final flags = frame.data[0];
+    return PrinterStatus(
+      outOfPaper: (flags & 0x01) != 0,
+      coverOpen: (flags & 0x02) != 0,
+      overheated: (flags & 0x04) != 0,
+      lowBattery: (flags & 0x08) != 0,
+    );
+  }
+  return null;
+}
 
 Uuid _u16(String s) => Uuid.parse('0000$s-0000-1000-8000-00805f9b34fb');
 
@@ -35,7 +96,9 @@ class PrinterLink {
   int _mtu = 23;
 
   final _frames = StreamController<Frame>.broadcast();
+  final ValueNotifier<PrinterStatus?> status = ValueNotifier<PrinterStatus?>(null);
   bool _paused = false;
+  bool _disposed = false;
 
   String get name => device.name.isEmpty ? device.id : device.name;
 
@@ -137,6 +200,10 @@ class PrinterLink {
       } else {
         unawaited(_write(_cmd!, _challenge!.respond(f.data)));
       }
+    }
+    final parsedStatus = parsePrinterStatus(dialect, f);
+    if (parsedStatus != null && !_disposed) {
+      status.value = parsedStatus;
     }
     _frames.add(f);
   }
@@ -290,8 +357,11 @@ class PrinterLink {
   }
 
   Future<void> disconnect() async {
+    if (_disposed) return;
+    _disposed = true;
     await _notifySub?.cancel();
     await _conn?.cancel();
     await _frames.close();
+    status.dispose();
   }
 }
