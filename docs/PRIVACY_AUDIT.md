@@ -1,18 +1,19 @@
 # Privacy audit of vendor apps
 
-Static analysis of the Android apps as installed from the Play Store on 2026-12-10. Lists are what the app package contains and requests; a bundled SDK is not proof that it runs on every launch.
+Static analysis (package contents, manifest, string references) of the Android apps as installed from the Play Store on 2026-12-10. Lists are what the app package contains and requests; a bundled SDK is not proof that it runs on every launch.
 
 ## Fun Print (`com.fun.mxw`, v8.12.01)
 
 **Bundled third-party SDKs**
 
-- ByteDance / Pangle ads and performance monitoring (native libraries included)
-- Getui push notifications
-- Facebook SDK
-- Alibaba / Taobao libraries
-- DCloud uni-app runtime with its analytics endpoint
-- Google ads (doubleclick)
-- AMap (Gaode) location API
+- ByteDance / Pangle ad SDK (`com.bytedance.sdk.openadsdk`, 15+ ad activities in the manifest) and ByteDance APM performance monitoring (native `libapminsight*`)
+- Google Mobile Ads with the advertising-ID module
+- Firebase Analytics (measurement) and Firebase Cloud Messaging
+- Getui push (`com.igexin`)
+- DCloud uni-app runtime with its statistics endpoint (`tongji.dcloud.io`)
+- AMap (Gaode) web API
+
+Not trackers, despite the package names: `com.facebook` is only Fresco (an image library), `com.taobao` is the Weex runtime, `com.alibaba` is fastjson.
 
 **Permissions a printer app doesn't need**
 
@@ -28,8 +29,12 @@ Static analysis of the Android apps as installed from the Play Store on 2026-12-
 
 **Bundled third-party SDKs**
 
-- Alibaba libraries
-- Alibaba Cloud OSS upload (Hangzhou region bucket)
+- Firebase Crashlytics
+- Google Play services location
+- Google Play Billing
+- Uploads to an Alibaba Cloud OSS bucket in Hangzhou (`xwch-user-data`), referenced by URL
+
+Not a tracker: `com.alibaba` is fastjson.
 
 **Permissions a printer app doesn't need**
 
