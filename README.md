@@ -12,6 +12,10 @@ Early. Protocol mapping in progress.
 - [x] Privacy audit of the vendor apps ([docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md))
 - [x] Print path for both dialects (`51 78` classic cat printers, `22 21` MXW01 family)
 - [ ] Label gap paper: implemented, needs a hardware test
+- [x] Notes (sticky, gift tag, name badge, dated, receipt), stickers, doodle, collage, print history
+- [x] Paper savers: trim, squeeze gaps, print queue, tear-off ruler
+- [ ] Gray (4-bit) photo mode: pixel layout not decoded yet
+- [x] CI: Python tools, Android APK, iOS unsigned build
 - [ ] Decode the remaining commands (`B7`–`BC`, `D0`–`D6`, `F0`–`F6`)
 - [ ] Desktop CLI: print an image / text from Linux, macOS, Windows (`tools/`)
 - [x] Verified on hardware: MXW01 prints (2026-12-10)

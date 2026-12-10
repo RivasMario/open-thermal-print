@@ -22,3 +22,22 @@ published in this repository. If you own such a printer, place them in
 
 Without the file the app still prints on printers that don't send a challenge, and logs
 any challenge it can't answer.
+
+## Release signing
+
+Release builds use `app/android/key.properties` when it exists, and the debug key otherwise. The file is git-ignored:
+
+```
+storeFile=/absolute/path/to/release.jks
+storePassword=...
+keyAlias=release
+keyPassword=...
+```
+
+Keep the keystore backed up. Losing it means the app cannot be updated in place on any store.
+
+**Do not publish an APK built with `assets/local/challenge.json` present.** The file gets bundled into the APK. Build public releases from a clean checkout, as CI does.
+
+## iOS
+
+`flutter build ios --release --no-codesign` runs in CI on macOS. Bluetooth, camera and photo permission strings are in `ios/Runner/Info.plist`. Sharing images into the app is Android-only for now.

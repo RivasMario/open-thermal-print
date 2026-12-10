@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:open_thermal_print/compose.dart';
 import 'package:open_thermal_print/imaging.dart';
 import 'package:open_thermal_print/protocol.dart';
@@ -48,5 +49,15 @@ void main() {
     expect(trimBlankRows(b, keep: 0).rows, 42);
     expect(collapseBlankRuns(trimBlankRows(b, keep: 0), maxRun: 10).rows, 12);
     expect(concat([make([true]), make([true, true])], gap: 5).rows, 8);
+  });
+
+  test('collage and bitmap round trip', () {
+    final a = img.Image(width: 100, height: 50);
+    final c = renderCollage([a, a, a], columns: 2, gap: 6);
+    expect(c.width, 384);
+    final b = Bitmap(384, 1, Uint8List(48)..[0] = 1);
+    final back = bitmapToImage(b);
+    expect(back.getPixel(0, 0).r, 0);
+    expect(back.getPixel(1, 0).r, 255);
   });
 }

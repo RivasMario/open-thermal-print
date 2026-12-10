@@ -289,3 +289,201 @@ Future<img.Image> renderTearRuler({int lengthMm = 30}) {
     }
   });
 }
+
+// ---------------- Templates ----------------
+
+enum NoteTemplate { sticky, giftTag, nameBadge, dateStamp, receipt }
+
+extension NoteTemplateLabel on NoteTemplate {
+  String get label => switch (this) {
+        NoteTemplate.sticky => 'Sticky note',
+        NoteTemplate.giftTag => 'Gift tag',
+        NoteTemplate.nameBadge => 'Name badge',
+        NoteTemplate.dateStamp => 'Dated note',
+        NoteTemplate.receipt => 'Receipt',
+      };
+}
+
+/// Templated notes drawn from scratch (no vendor art).
+Future<img.Image> renderNote(NoteTemplate t, String title, String body, {DateTime? now}) async {
+  const w = headWidth;
+  final date = now ?? DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final dateText = '${date.year}-${two(date.month)}-${two(date.day)}  ${two(date.hour)}:${two(date.minute)}';
+  final stroke = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  final fill = Paint()..color = Colors.black;
+
+  switch (t) {
+    case NoteTemplate.sticky:
+      final tt = _layout(title, const TextStyleOpts(size: 34, bold: true), w - 48);
+      final bt = _layout(body, const TextStyleOpts(size: 28), w - 48);
+      final h = (tt.height + bt.height + 70).ceil();
+      return _paint(w, h, (c) {
+        // Folded-corner note outline.
+        final path = Path()
+          ..moveTo(10, 10)
+          ..lineTo(w - 50, 10)
+          ..lineTo(w - 10, 50)
+          ..lineTo(w - 10, h - 10)
+          ..lineTo(10, h - 10)
+          ..close();
+        c.drawPath(path, stroke);
+        c.drawPath(Path()..moveTo(w - 50, 10)..lineTo(w - 50, 50)..lineTo(w - 10, 50), stroke);
+        tt.paint(c, const Offset(24, 22));
+        c.drawLine(Offset(24, 30 + tt.height), Offset(w - 60, 30 + tt.height), stroke..strokeWidth = 2);
+        bt.paint(c, Offset(24, 42 + tt.height));
+      });
+    case NoteTemplate.giftTag:
+      final tt = _layout('To: $title', const TextStyleOpts(size: 32, bold: true), w - 120);
+      final bt = _layout(body.isEmpty ? '' : 'From: $body', const TextStyleOpts(size: 28), w - 120);
+      final h = (tt.height + bt.height + 60).clamp(150, 600).ceil();
+      return _paint(w, h, (c) {
+        final r = RRect.fromLTRBR(70, 8, w - 8.0, h - 8.0, const Radius.circular(18));
+        c.drawRRect(r, stroke);
+        // Tag point and string hole.
+        c.drawPath(Path()..moveTo(70, 8)..lineTo(10, h / 2)..lineTo(70, h - 8.0), stroke);
+        c.drawCircle(Offset(46, h / 2), 10, stroke);
+        tt.paint(c, Offset(90, (h - tt.height - bt.height) / 2));
+        bt.paint(c, Offset(90, (h - tt.height - bt.height) / 2 + tt.height + 6));
+      });
+    case NoteTemplate.nameBadge:
+      final hello = _layout('HELLO my name is', const TextStyleOpts(size: 30, bold: true, align: TextAlign.center), w - 24);
+      var size = 80.0;
+      TextPainter nt;
+      do {
+        nt = _layout(title, TextStyleOpts(size: size, bold: true, align: TextAlign.center), w - 40);
+        size -= 4;
+      } while (nt.height > 200 && size > 24);
+      final sub = _layout(body, const TextStyleOpts(size: 26, align: TextAlign.center), w - 40);
+      final h = (hello.height + nt.height + sub.height + 70).ceil();
+      return _paint(w, h, (c) {
+        c.drawRect(Rect.fromLTWH(0, 0, w.toDouble(), hello.height + 20), fill);
+        final inv = TextPainter(
+          text: TextSpan(text: 'HELLO my name is', style: const TextStyleOpts(size: 30, bold: true).toStyle().copyWith(color: Colors.white)),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+        )..layout(minWidth: w - 24, maxWidth: w - 24);
+        inv.paint(c, const Offset(12, 10));
+        nt.paint(c, Offset(20, hello.height + 36));
+        sub.paint(c, Offset(20, hello.height + nt.height + 46));
+        c.drawRect(Rect.fromLTWH(2, 2, w - 4, h - 4), stroke);
+      });
+    case NoteTemplate.dateStamp:
+      final dt = _layout(dateText, const TextStyleOpts(size: 24, font: FontChoice.mono), w - 24);
+      final tt = _layout(title, const TextStyleOpts(size: 34, bold: true), w - 24);
+      final bt = _layout(body, const TextStyleOpts(size: 28), w - 24);
+      final h = (dt.height + tt.height + bt.height + 50).ceil();
+      return _paint(w, h, (c) {
+        dt.paint(c, const Offset(12, 8));
+        c.drawLine(Offset(12, 14 + dt.height), Offset(w - 12.0, 14 + dt.height), stroke..strokeWidth = 2);
+        tt.paint(c, Offset(12, 22 + dt.height));
+        bt.paint(c, Offset(12, 30 + dt.height + tt.height));
+      });
+    case NoteTemplate.receipt:
+      final head = _layout(title.isEmpty ? 'RECEIPT' : title.toUpperCase(),
+          const TextStyleOpts(size: 34, bold: true, align: TextAlign.center, font: FontChoice.mono), w - 24);
+      final lines = body.split('\n').where((l) => l.trim().isNotEmpty).toList();
+      final rows = [for (final l in lines) _receiptRow(l, w - 24)];
+      final dt = _layout(dateText, const TextStyleOpts(size: 22, align: TextAlign.center, font: FontChoice.mono), w - 24);
+      var h = head.height + 30 + dt.height + 20;
+      for (final r in rows) {
+        h += r.height + 6;
+      }
+      return _paint(w, h.ceil() + 20, (c) {
+        head.paint(c, const Offset(12, 6));
+        var y = head.height + 12;
+        final dash = Paint()..strokeWidth = 2;
+        for (var x = 12.0; x < w - 12; x += 12) {
+          c.drawLine(Offset(x, y), Offset(x + 6, y), dash);
+        }
+        y += 10;
+        for (final r in rows) {
+          r.paint(c, Offset(12, y));
+          y += r.height + 6;
+        }
+        for (var x = 12.0; x < w - 12; x += 12) {
+          c.drawLine(Offset(x, y + 4), Offset(x + 6, y + 4), dash);
+        }
+        dt.paint(c, Offset(12, y + 14));
+      });
+  }
+}
+
+/// "Item  12.00" lines: text before the last space-separated token on the left, the token right-aligned.
+TextPainter _receiptRow(String line, double width) {
+  final parts = line.trim().split(RegExp(r'\s+'));
+  final hasAmount = parts.length > 1 && RegExp(r'^[\$€£]?\d+([.,]\d+)?$').hasMatch(parts.last);
+  final left = hasAmount ? parts.sublist(0, parts.length - 1).join(' ') : line.trim();
+  final right = hasAmount ? parts.last : '';
+  const style = TextStyle(color: Colors.black, fontSize: 26, fontFamily: 'monospace');
+  // Pad with spaces so the amount lands on the right edge (monospace).
+  final cols = (width / 15.6).floor();
+  final pad = (cols - left.length - right.length).clamp(1, 200);
+  final text = right.isEmpty ? left : '$left${' ' * pad}$right';
+  return TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout(maxWidth: width);
+}
+
+/// A big icon "sticker" with an optional caption.
+Future<img.Image> renderSticker(IconData icon, String caption, {bool outline = false}) async {
+  final glyph = TextPainter(
+    text: TextSpan(
+      text: String.fromCharCode(icon.codePoint),
+      style: TextStyle(fontSize: 260, fontFamily: icon.fontFamily, package: icon.fontPackage, color: Colors.black),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final cap = caption.trim().isEmpty
+      ? null
+      : _layout(caption.trim(), const TextStyleOpts(size: 40, bold: true, align: TextAlign.center), headWidth - 24);
+  final h = (glyph.height + (cap?.height ?? 0) + 24).ceil();
+  return _paint(headWidth, h, (c) {
+    glyph.paint(c, Offset((headWidth - glyph.width) / 2, 8));
+    cap?.paint(c, Offset(12, glyph.height + 12));
+    if (outline) {
+      c.drawRRect(RRect.fromLTRBR(2, 2, headWidth - 2.0, h - 2.0, const Radius.circular(24)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4);
+    }
+  });
+}
+
+/// Photos stacked in [columns] columns, each cell keeping its aspect ratio.
+img.Image renderCollage(List<img.Image> photos, {int columns = 2, int gap = 6}) {
+  final cellW = (headWidth - gap * (columns - 1)) ~/ columns;
+  final cells = [for (final p in photos) img.copyResize(p, width: cellW, interpolation: img.Interpolation.average)];
+  final rowsH = <int>[];
+  for (var i = 0; i < cells.length; i += columns) {
+    rowsH.add(cells.sublist(i, (i + columns).clamp(0, cells.length)).map((c) => c.height).reduce((a, b) => a > b ? a : b));
+  }
+  final h = rowsH.fold<int>(0, (a, b) => a + b) + gap * (rowsH.length - 1);
+  final out = img.Image(width: headWidth, height: h.clamp(1, 20000));
+  img.fill(out, color: img.ColorRgb8(255, 255, 255));
+  var y = 0;
+  for (var r = 0; r < rowsH.length; r++) {
+    for (var col = 0; col < columns; col++) {
+      final i = r * columns + col;
+      if (i >= cells.length) break;
+      img.compositeImage(out, cells[i], dstX: col * (cellW + gap), dstY: y + (rowsH[r] - cells[i].height) ~/ 2);
+    }
+    y += rowsH[r] + gap;
+  }
+  return out;
+}
+
+/// Unpack a printer bitmap back into a black-and-white image (for history thumbnails).
+img.Image bitmapToImage(Bitmap b, {bool lsbFirst = true}) {
+  final out = img.Image(width: b.width, height: b.rows, numChannels: 1);
+  final rb = b.width ~/ 8;
+  for (var y = 0; y < b.rows; y++) {
+    for (var x = 0; x < b.width; x++) {
+      final byte = b.bytes[y * rb + x ~/ 8];
+      final bit = lsbFirst ? x % 8 : 7 - x % 8;
+      out.setPixelR(x, y, (byte >> bit) & 1 == 1 ? 0 : 255);
+    }
+  }
+  return out;
+}

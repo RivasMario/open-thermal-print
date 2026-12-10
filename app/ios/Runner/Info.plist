@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Bluetooth is used to find and print to your thermal printer.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pick photos to print.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to print.</string>
 </dict>
 </plist>

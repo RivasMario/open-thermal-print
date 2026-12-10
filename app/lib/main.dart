@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import 'compose.dart';
+import 'doodle.dart';
 import 'imaging.dart';
 import 'printer.dart';
 
@@ -37,12 +39,16 @@ class OtpApp extends StatelessWidget {
   }
 }
 
-enum Source { image, text, label, checklist, qr, banner, test }
+enum Source { image, text, label, checklist, note, sticker, doodle, collage, qr, banner, test }
 
 extension on Source {
   String get label => switch (this) {
         Source.text => 'Text',
         Source.label => 'Label',
+        Source.note => 'Note',
+        Source.sticker => 'Sticker',
+        Source.doodle => 'Doodle',
+        Source.collage => 'Collage',
         Source.image => 'Photo',
         Source.qr => 'QR code',
         Source.checklist => 'List',
@@ -52,6 +58,10 @@ extension on Source {
   IconData get icon => switch (this) {
         Source.text => Icons.notes,
         Source.label => Icons.label_outline,
+        Source.note => Icons.sticky_note_2_outlined,
+        Source.sticker => Icons.emoji_emotions_outlined,
+        Source.doodle => Icons.gesture,
+        Source.collage => Icons.dashboard_outlined,
         Source.image => Icons.image_outlined,
         Source.qr => Icons.qr_code_2,
         Source.checklist => Icons.checklist,
@@ -65,11 +75,22 @@ extension on Source {
         Source.checklist => const Color(0xFFB9E4C9),
         Source.qr => const Color(0xFFCDB4DB),
         Source.banner => const Color(0xFFFFC8DD),
+        Source.note => const Color(0xFFFFE5A0),
+        Source.sticker => const Color(0xFFFFB3C6),
+        Source.doodle => const Color(0xFFBDE0FE),
+        Source.collage => const Color(0xFFD8F3DC),
         Source.test => const Color(0xFFD9D9D9),
       };
 }
 
 /// Common label stock sizes in mm (width x height). Width is capped by the 48 mm print head.
+const stickerIcons = <IconData>[
+  Icons.favorite, Icons.star, Icons.pets, Icons.cake, Icons.celebration, Icons.local_florist,
+  Icons.sentiment_very_satisfied, Icons.check_circle, Icons.warning_amber, Icons.home, Icons.coffee,
+  Icons.music_note, Icons.wb_sunny, Icons.nightlight_round, Icons.rocket_launch, Icons.eco,
+  Icons.lightbulb, Icons.bolt, Icons.local_pizza, Icons.sports_esports,
+];
+
 const labelSizes = <(int, int)>[(40, 30), (50, 30), (40, 20), (30, 20), (48, 48), (50, 80)];
 
 class HomePage extends StatefulWidget {
@@ -97,6 +118,16 @@ class _HomePageState extends State<HomePage> {
   final _labelText = TextEditingController(text: 'Coffee beans\nRoasted 12/10');
   bool _labelQr = false;
   bool _labelUsePhoto = false;
+  NoteTemplate _note = NoteTemplate.sticky;
+  final _noteTitle = TextEditingController(text: 'Remember');
+  final _noteBody = TextEditingController(text: 'Water the plants\nCall mom');
+  IconData _sticker = Icons.favorite;
+  final _stickerCaption = TextEditingController();
+  bool _stickerOutline = true;
+  final _strokes = <Stroke>[];
+  final _collage = <img.Image>[];
+  int _collageCols = 2;
+  List<Map<String, dynamic>> _history = [];
   final _text = TextEditingController(text: 'Hello from open-thermal-print');
   final _qr = TextEditingController(text: 'https://github.com/RivasMario/open-thermal-print');
   final _qrCaption = TextEditingController();
@@ -148,6 +179,9 @@ class _HomePageState extends State<HomePage> {
       _squeeze = p.getBool('squeeze') ?? _squeeze;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
     });
+    try {
+      _history = (jsonDecode(p.getString('history') ?? '[]') as List).cast<Map<String, dynamic>>();
+    } catch (_) {}
     final gap = p.getInt('gapThreshold');
     _gapThreshold = gap;
     _share.setMethodCallHandler((call) async {
@@ -313,6 +347,10 @@ class _HomePageState extends State<HomePage> {
             photo: _labelUsePhoto ? _photo : null,
             opts: opts,
           ),
+        Source.note => await renderNote(_note, _noteTitle.text, _noteBody.text),
+        Source.sticker => await renderSticker(_sticker, _stickerCaption.text, outline: _stickerOutline),
+        Source.doodle => _strokes.isEmpty ? null : await renderDoodle(_strokes),
+        Source.collage => _collage.isEmpty ? null : renderCollage(_collage, columns: _collageCols),
         Source.test => testPattern(),
       };
     } catch (e) {
@@ -328,7 +366,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     src = decorate(src, border: _border, invert: _invert);
-    final (prev, bmp0) = prepare(src, gamma: _gamma, lsbFirst: _lsbFirst, dither: _dither && _source == Source.image);
+    final (prev, bmp0) = prepare(src, gamma: _gamma, lsbFirst: _lsbFirst, dither: _dither && (_source == Source.image || _source == Source.collage || (_source == Source.label && _labelUsePhoto)));
     final isLabel = _source == Source.label;
     var bmp = (_trim && !isLabel) ? trimBlankRows(bmp0) : bmp0;
     if (_squeeze && !isLabel) bmp = collapseBlankRuns(bmp);
@@ -356,6 +394,38 @@ class _HomePageState extends State<HomePage> {
   Future<void> _print() async {
     final b = _bitmap;
     if (b != null) await _printJob(b, label: _source == Source.label, copies: _source == Source.label ? _copies : 1);
+  }
+
+  void _remember(Bitmap bmp) {
+    try {
+      final png = img.encodePng(bitmapToImage(bmp, lsbFirst: _lsbFirst));
+      _history.insert(0, {'t': DateTime.now().millisecondsSinceEpoch, 'png': base64Encode(png)});
+      if (_history.length > 30) _history.removeRange(30, _history.length);
+      _prefs?.setString('history', jsonEncode(_history));
+    } catch (e) {
+      log('history save failed: $e');
+    }
+  }
+
+  Future<void> _reprint(Map<String, dynamic> h) async {
+    final decoded = img.decodePng(base64Decode(h['png'] as String));
+    if (decoded == null) return;
+    final (_, bmp) = prepare(decoded, lsbFirst: _lsbFirst, dither: false);
+    await _printJob(bmp);
+  }
+
+  Future<void> _openDoodle() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DoodlePage(strokes: _strokes)));
+    _rebuild();
+  }
+
+  Future<void> _pickCollage() async {
+    final files = await ImagePicker().pickMultiImage(maxWidth: 1600);
+    for (final f in files) {
+      final d = img.decodeImage(await f.readAsBytes());
+      if (d != null) _collage.add(img.bakeOrientation(d));
+    }
+    _rebuild();
   }
 
   void _addToQueue() {
@@ -394,6 +464,7 @@ class _HomePageState extends State<HomePage> {
       });
       }
       log('printed ${bmp.rows} rows in ${sw.elapsedMilliseconds} ms');
+      _remember(bmp);
     } catch (e) {
       log('print failed: $e');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Print failed: $e')));
@@ -407,7 +478,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final pages = [_createTab, _printerTab, _logTab];
+    final pages = [_createTab, _historyTab, _printerTab, _logTab];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Thermal Print'),
@@ -418,7 +489,7 @@ class _HomePageState extends State<HomePage> {
               avatar: Icon(_link == null ? Icons.bluetooth_disabled : Icons.bluetooth_connected,
                   size: 18, color: _link == null ? cs.error : cs.primary),
               label: Text(_link?.name ?? 'No printer'),
-              onPressed: () => setState(() => _tab = 1),
+              onPressed: () => setState(() => _tab = 2),
             ),
           ),
         ],
@@ -428,14 +499,14 @@ class _HomePageState extends State<HomePage> {
           ? FloatingActionButton.extended(
               onPressed: (_link != null && _bitmap != null && !_busy)
                   ? _print
-                  : (_link == null ? () => setState(() => _tab = 1) : null),
+                  : (_link == null ? () => setState(() => _tab = 2) : null),
               icon: _busy
                   ? SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 3, value: _progress == 0 ? null : _progress))
                   : const Icon(Icons.print),
-              label: Text(_busy ? '${(_progress * 100).round()}%' : (_link == null ? 'Connect' : 'Print')),
+              label: Text(_busy ? (_link == null ? 'Connecting…' : '${(_progress * 100).round()}%') : (_link == null ? 'Connect' : 'Print')),
             )
           : null,
       bottomNavigationBar: NavigationBar(
@@ -443,6 +514,7 @@ class _HomePageState extends State<HomePage> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.edit_note), label: 'Create'),
+          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
           NavigationDestination(icon: Icon(Icons.print_outlined), label: 'Printer'),
           NavigationDestination(icon: Icon(Icons.terminal), label: 'Log'),
         ],
@@ -471,10 +543,10 @@ class _HomePageState extends State<HomePage> {
           Wrap(spacing: 6, runSpacing: 6, children: [
             FilterChip(label: const Text('Border'), selected: _border, onSelected: (v) => _set(() => _border = v)),
             FilterChip(label: const Text('Invert'), selected: _invert, onSelected: (v) => _set(() => _invert = v)),
-            if (_source == Source.image)
+            if (_source == Source.image || _source == Source.collage)
               FilterChip(label: const Text('Dither'), selected: _dither, onSelected: (v) => _set(() => _dither = v)),
           ]),
-          if (_source == Source.image) _slider('Brightness', _gamma, 0.4, 2.0, (v) => _set(() => _gamma = v), digits: 2),
+          if (_source == Source.image || _source == Source.collage) _slider('Brightness', _gamma, 0.4, 2.0, (v) => _set(() => _gamma = v), digits: 2),
           Row(children: [
             const Text('Copies'),
             const Spacer(),
@@ -584,6 +656,80 @@ class _HomePageState extends State<HomePage> {
         ];
       case Source.qr:
         return [_field(_qr, 'Link or text', lines: 2), _field(_qrCaption, 'Caption (optional)')];
+      case Source.note:
+        return [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final t in NoteTemplate.values)
+              ChoiceChip(label: Text(t.label), selected: _note == t, onSelected: (_) => _set(() => _note = t)),
+          ]),
+          _field(_noteTitle, switch (_note) {
+            NoteTemplate.giftTag => 'To',
+            NoteTemplate.nameBadge => 'Name',
+            NoteTemplate.receipt => 'Shop name',
+            _ => 'Title',
+          }),
+          _field(_noteBody, switch (_note) {
+            NoteTemplate.giftTag => 'From',
+            NoteTemplate.nameBadge => 'Subtitle',
+            NoteTemplate.receipt => 'Lines, e.g. "Coffee 3.50"',
+            _ => 'Note',
+          }, lines: 6),
+        ];
+      case Source.sticker:
+        return [
+          Wrap(spacing: 4, runSpacing: 4, children: [
+            for (final ic in stickerIcons)
+              IconButton.filledTonal(
+                isSelected: _sticker == ic,
+                onPressed: () => _set(() => _sticker = ic),
+                icon: Icon(ic),
+              ),
+          ]),
+          _field(_stickerCaption, 'Caption (optional)'),
+          FilterChip(label: const Text('Rounded outline'), selected: _stickerOutline, onSelected: (v) => _set(() => _stickerOutline = v)),
+        ];
+      case Source.doodle:
+        return [
+          FilledButton.tonalIcon(
+              onPressed: _openDoodle, icon: const Icon(Icons.brush), label: Text(_strokes.isEmpty ? 'Open drawing pad' : 'Keep drawing')),
+          if (_strokes.isNotEmpty)
+            TextButton.icon(
+                onPressed: () {
+                  _strokes.clear();
+                  _rebuild();
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Clear drawing')),
+        ];
+      case Source.collage:
+        return [
+          Row(children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                  onPressed: _pickCollage, icon: const Icon(Icons.add_photo_alternate_outlined), label: Text('Add photos (${_collage.length})')),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+                tooltip: 'Clear',
+                onPressed: _collage.isEmpty
+                    ? null
+                    : () {
+                        _collage.clear();
+                        _rebuild();
+                      },
+                icon: const Icon(Icons.delete_outline)),
+          ]),
+          const SizedBox(height: 6),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 1, label: Text('1 column')),
+              ButtonSegment(value: 2, label: Text('2 columns')),
+              ButtonSegment(value: 3, label: Text('3 columns')),
+            ],
+            selected: {_collageCols},
+            onSelectionChanged: (v) => _set(() => _collageCols = v.first),
+          ),
+        ];
       case Source.label:
         return [
           Wrap(spacing: 6, runSpacing: 6, children: [
@@ -717,6 +863,67 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _historyTab() {
+    if (_history.isEmpty) {
+      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Prints you make show up here, ready to print again.')));
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.7),
+      itemCount: _history.length,
+      itemBuilder: (_, i) {
+        final h = _history[i];
+        final when = DateTime.fromMillisecondsSinceEpoch(h['t'] as int);
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          margin: EdgeInsets.zero,
+          child: InkWell(
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (ctx) => SafeArea(
+                child: Wrap(children: [
+                  ListTile(
+                    leading: const Icon(Icons.print),
+                    title: const Text('Print again'),
+                    enabled: _link != null && !_busy,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _reprint(h);
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline),
+                    title: const Text('Delete'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _history.removeAt(i));
+                      _prefs?.setString('history', jsonEncode(_history));
+                    },
+                  ),
+                ]),
+              ),
+            ),
+            child: Column(children: [
+              Expanded(
+                child: Container(
+                  color: Colors.white,
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(4),
+                  child: Image.memory(base64Decode(h['png'] as String), fit: BoxFit.contain, gaplessPlayback: true),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text('${when.month}/${when.day} ${when.hour}:${when.minute.toString().padLeft(2, '0')}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _logTab() => Column(children: [
         Align(
           alignment: Alignment.centerRight,
@@ -810,4 +1017,40 @@ class _SignalIcon extends StatelessWidget {
       : rssi > -75
           ? Icons.signal_cellular_alt
           : Icons.signal_cellular_alt_1_bar);
+}
+
+class DoodlePage extends StatefulWidget {
+  const DoodlePage({super.key, required this.strokes});
+  final List<Stroke> strokes;
+
+  @override
+  State<DoodlePage> createState() => _DoodlePageState();
+}
+
+class _DoodlePageState extends State<DoodlePage> {
+  double _pen = 6;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Draw'), actions: [
+          IconButton(
+            tooltip: 'Undo',
+            onPressed: widget.strokes.isEmpty ? null : () => setState(widget.strokes.removeLast),
+            icon: const Icon(Icons.undo),
+          ),
+          IconButton(tooltip: 'Clear', onPressed: () => setState(widget.strokes.clear), icon: const Icon(Icons.delete_outline)),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+        ]),
+        body: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(children: [
+            DoodlePad(strokes: widget.strokes, penWidth: _pen, onChanged: () => setState(() {})),
+            const SizedBox(height: 12),
+            Row(children: [
+              const Text('Pen'),
+              Expanded(child: Slider(value: _pen, min: 2, max: 30, onChanged: (v) => setState(() => _pen = v))),
+            ]),
+          ]),
+        ),
+      );
 }
