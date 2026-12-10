@@ -52,7 +52,47 @@ The CRC is **verified** against known-good frames. Examples:
 51 78 A6 00 01 00 05 1B FF
 ```
 
-## Commands
+## `22 21` dialect (MXW01, V5X family)
+
+Some models, including the **MXW01**, use the same frame layout with a different magic:
+
+```
+22 21 | cmd | type | len_lo len_hi | data[len] | crc8 | FF
+```
+
+Same CRC-8 (poly `0x07`) over `data`.
+
+| Cmd | Direction | Data | Meaning |
+|---|---|---|---|
+| `A1` | host to printer | `00` | Request status. Reply `A1` carries the status code, battery and temperature |
+| `A2` | host to printer | 1 byte | Set print density (heat level) |
+| `A9` | host to printer | `lines_lo lines_hi 30 mode` | Start print job of `lines` rows. `mode` `00` = 1-bit, `02` = grayscale |
+| `A9` | printer to host | ... `status` | `status` `00` = ready, start sending image data |
+| (raw) | host to printer | image rows | Sent to the data characteristic, not framed. 384 dots = 48 bytes per row |
+| `AD` | host to printer | `00` | End of image data, print |
+| `AE` | printer to host | `10 70` / `00 00` | Flow control: buffer full (pause) / resume |
+| `B1` | printer to host | ASCII | Firmware version |
+| `B3` | printer to host | 10 bytes | Challenge. The host must answer with a signed `B3` frame. The signature is computed locally; no server is involved |
+
+### Status codes in the `A1` reply
+
+Observed in vendor UI strings: `08` low battery, `09` out of paper. More TBD.
+
+### Print sequence
+
+1. Optionally `A2` to set density.
+2. `A9` with the row count.
+3. Wait for the `A9` reply with status `00`.
+4. Stream the 1-bit image rows to the data characteristic, pausing on `AE 10 70` and resuming on `AE 00 00`.
+5. `AD` to finish.
+
+Bit order within each byte is being confirmed on hardware.
+
+## Vendor app server checks
+
+Fun Print posts the printer's name, address, serial and model to its own server before printing and refuses to print if the server rejects the device. This is a check inside the vendor app, not something the printer requires. open-thermal-print does not do it.
+
+## `51 78` commands
 
 Codes observed in use, by frequency. Meanings are still being decoded.
 
