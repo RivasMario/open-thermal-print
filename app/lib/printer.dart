@@ -40,7 +40,10 @@ class PrinterLink {
   String get name => device.name.isEmpty ? device.id : device.name;
 
   Future<void> connect() async {
-    dialect = _mxwNames.any((p) => device.name.toUpperCase().startsWith(p)) ? Dialect.mxw : Dialect.catPrinter;
+    final advertisesAf30 = device.serviceUuids.contains(_u16('af30'));
+    dialect = (advertisesAf30 || _mxwNames.any((p) => device.name.toUpperCase().startsWith(p)))
+        ? Dialect.mxw
+        : Dialect.catPrinter;
     _challenge = await ChallengeResponder.load();
     final ready = Completer<void>();
     _conn = ble

@@ -89,6 +89,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _connect(DiscoveredDevice d) async {
     await _scan?.cancel();
     await _link?.disconnect();
+    setState(() => _link = null);
     final link = PrinterLink(_ble, d, log);
     setState(() => _busy = true);
     try {
@@ -101,6 +102,12 @@ class _HomePageState extends State<HomePage> {
     } finally {
       setState(() => _busy = false);
     }
+  }
+
+  Future<void> _disconnect() async {
+    await _link?.disconnect();
+    setState(() => _link = null);
+    log('disconnected');
   }
 
   // ---------- Content ----------
@@ -186,18 +193,28 @@ class _HomePageState extends State<HomePage> {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          if (_link == null) ...[
-            if (_found.isEmpty) const Text('Tap the Bluetooth button to find printers.'),
-            for (final d in _found.values)
+          if (_link != null)
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: ListTile(
+                leading: const Icon(Icons.bluetooth_connected),
+                title: Text('Connected: ${_link!.name}'),
+                subtitle: Text(_link!.device.id),
+                trailing: TextButton(onPressed: _busy ? null : _disconnect, child: const Text('Disconnect')),
+              ),
+            ),
+          if (_found.isEmpty && _link == null) const Text('Tap the Bluetooth button to find printers.'),
+          for (final d in _found.values)
+            if (d.id != _link?.device.id)
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.print),
                   title: Text(d.name.isEmpty ? 'Unnamed' : d.name),
                   subtitle: Text('${d.id}  ${d.rssi} dBm'),
+                  trailing: const Text('Connect'),
                   onTap: _busy ? null : () => _connect(d),
                 ),
               ),
-          ],
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.tonalIcon(onPressed: _pickImage, icon: const Icon(Icons.image), label: const Text('Image')),
