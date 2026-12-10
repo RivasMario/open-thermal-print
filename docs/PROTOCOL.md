@@ -86,7 +86,7 @@ Observed in vendor UI strings: `08` low battery, `09` out of paper. More TBD.
 4. Stream the 1-bit image rows to the data characteristic, pausing on `AE 10 70` and resuming on `AE 00 00`.
 5. `AD` to finish.
 
-Bit order within each byte is being confirmed on hardware.
+Bit order: leftmost pixel in bit 0 (LSB first), 1 = black. **Verified** by a print on an MXW01 and independently by dave9123/MXW01-catprinter.
 
 ## Vendor app server checks
 
@@ -121,7 +121,7 @@ From the vendor app's label module; **not yet verified on hardware**.
 
 1. `B2 00`: learn. The printer feeds and streams 11-byte notifications; bytes 7..8 are the gap-sensor reading.
 2. The vendor app keeps the last four readings and, once their standard deviation reaches 40, saves their average as the threshold.
-3. Print with `A9` mode `01` (label) instead of `00`.
+3. Print with `A9` mode `01` instead of `00`. (Inferred: the vendor picks `01` from a flag that is set on its label path. Confirm on hardware.)
 4. After the print completes (`AA`), send `AC <threshold hi> <threshold lo> 20` to feed to the next gap.
 5. `AC 00` alone cancels a job.
 
