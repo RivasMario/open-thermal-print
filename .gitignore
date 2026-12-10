@@ -1,0 +1,17 @@
+# Never commit vendor material
+*.apk
+*.apks
+*.xapk
+*.dex
+decompiled/
+re/
+jadx*/
+# Captures may contain device addresses
+*.log
+*.cfa
+*.btsnoop
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
