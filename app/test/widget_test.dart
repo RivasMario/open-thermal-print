@@ -205,4 +205,11 @@ void main() {
     await tester.tap(find.text('Add to queue'));
     expect(queued, isTrue);
   });
+
+  test('decorate rotates landscape image 90 degrees to print lengthways', () {
+    final wide = img.Image(width: 400, height: 200);
+    final rotated = decorate(wide, rotate: 90);
+    expect(rotated.width, headWidth);
+    expect(rotated.height, greaterThan(rotated.width));
+  });
 }

@@ -127,7 +127,7 @@ img.Image decorate(img.Image src, {bool border = false, bool invert = false, int
   var out = src;
   if (rotate != 0) {
     out = img.copyRotate(out, angle: rotate);
-    out = img.copyResize(out, width: headWidth);
+    out = img.copyResize(out, width: headWidth, interpolation: img.Interpolation.average);
   }
   if (invert) out = img.invert(img.Image.from(out));
   if (border) {

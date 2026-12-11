@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,7 +21,29 @@ import 'widgets/about_sheet.dart';
 import 'widgets/printer_header.dart';
 import 'widgets/receipt_preview.dart';
 
-void main() => runApp(const OtpApp());
+void _saveCrashLocally(Object error, StackTrace? stack) {
+  final report = StringBuffer()
+    ..writeln('Open Thermal Print crash report (${DateTime.now().toIso8601String()})')
+    ..writeln(error.toString());
+  if (stack != null) report.writeln(stack.toString());
+  final text = report.toString();
+  final clipped = text.length > 8000 ? text.substring(0, 8000) : text;
+  unawaited(SharedPreferences.getInstance().then((p) => p.setString('lastCrash', clipped)));
+}
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    _saveCrashLocally(details.exception, details.stack);
+    prevFlutterError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    _saveCrashLocally(error, stack);
+    return false;
+  };
+  runApp(const OtpApp());
+}
 
 class OtpApp extends StatefulWidget {
   const OtpApp({super.key});
@@ -196,8 +219,11 @@ class _HomePageState extends State<HomePage> {
   DitherMode _ditherMode = DitherMode.atkinson;
   bool _lsbFirst = true;
   bool _trim = true;
+  bool _autoRotateLandscape = true;
+  int _rotate = 0;
   int _feedRows = 40;
   int? _gapThreshold;
+  String? _lastCrash;
 
   double _progress = 0;
   DateTime _lastProgress = DateTime(0);
@@ -232,8 +258,10 @@ class _HomePageState extends State<HomePage> {
       _lsbFirst = p.getBool('lsbFirst') ?? _lsbFirst;
       _trim = p.getBool('trim') ?? _trim;
       _squeeze = p.getBool('squeeze') ?? _squeeze;
+      _autoRotateLandscape = p.getBool('autoRotateLandscape') ?? _autoRotateLandscape;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
       _gapThreshold = p.getInt('gapThreshold');
+      _lastCrash = p.getString('lastCrash');
     });
     try {
       _history = (jsonDecode(p.getString('history') ?? '[]') as List).cast<Map<String, dynamic>>();
@@ -255,11 +283,13 @@ class _HomePageState extends State<HomePage> {
       final decoded = img.decodeImage(bytes);
       if (decoded == null) return log('shared file is not an image');
       _photo = img.bakeOrientation(decoded);
+      final autoRot = (_autoRotateLandscape && _photo!.width > _photo!.height) ? 90 : 0;
       log('received shared image ${decoded.width}x${decoded.height}');
       if (!mounted) return;
       setState(() {
         if (_source != Source.label) _source = Source.image;
         if (_source == Source.label) _labelUsePhoto = true;
+        _rotate = autoRot;
         _tab = 0;
       });
       await _rebuild();
@@ -304,6 +334,7 @@ class _HomePageState extends State<HomePage> {
     p.setBool('lsbFirst', _lsbFirst);
     p.setBool('trim', _trim);
     p.setBool('squeeze', _squeeze);
+    p.setBool('autoRotateLandscape', _autoRotateLandscape);
     p.setInt('feedRows', _feedRows);
   }
 
@@ -449,7 +480,7 @@ class _HomePageState extends State<HomePage> {
       }
       return;
     }
-    src = decorate(src, border: _border, invert: _invert);
+    src = decorate(src, border: _border, invert: _invert, rotate: _rotate);
     final usePhotoControls = _supportsDither;
     final activeMode = usePhotoControls ? _ditherMode : DitherMode.threshold;
     final (prev, bmp0) = prepare(
@@ -483,6 +514,7 @@ class _HomePageState extends State<HomePage> {
     final decoded = img.decodeImage(await f.readAsBytes());
     if (decoded == null) return log('could not decode image');
     _photo = img.bakeOrientation(decoded);
+    _rotate = (_autoRotateLandscape && _photo!.width > _photo!.height) ? 90 : 0;
     await _rebuild();
   }
 
@@ -715,11 +747,61 @@ class _HomePageState extends State<HomePage> {
   Widget _createTab() {
     final bmp = _bitmap;
     final cs = Theme.of(context).colorScheme;
-    final hasAdjustments = _gamma != 1.0 || _contrast != 1.0 || _border || _invert;
+    final hasAdjustments = _gamma != 1.0 || _contrast != 1.0 || _border || _invert || _rotate != 0;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 100),
       children: [
+        if (_lastCrash != null) ...[
+          Card(
+            color: cs.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.bug_report_outlined, color: cs.onErrorContainer, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'App closed unexpectedly last time. Share the local crash report?',
+                      style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final crash = _lastCrash!;
+                      await _prefs?.remove('lastCrash');
+                      if (mounted) setState(() => _lastCrash = null);
+                      try {
+                        await _share.invokeMethod<bool>('shareText', {
+                          'subject': 'Open Thermal Print Crash Report',
+                          'text': crash,
+                        });
+                      } catch (_) {
+                        await Clipboard.setData(ClipboardData(text: crash));
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Crash report copied to clipboard')),
+                          );
+                        }
+                      }
+                    },
+                    child: const Text('Share'),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss',
+                    onPressed: () async {
+                      await _prefs?.remove('lastCrash');
+                      if (mounted) setState(() => _lastCrash = null);
+                    },
+                    icon: Icon(Icons.close_rounded, color: cs.onErrorContainer, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         // Elevated printer status bar
         PrinterStatusBanner(
           link: _link,
@@ -787,6 +869,7 @@ class _HomePageState extends State<HomePage> {
                     _contrast = 1.0;
                     _border = false;
                     _invert = false;
+                    _rotate = 0;
                   }),
                   child: const Text('Reset'),
                 )
@@ -830,6 +913,26 @@ class _HomePageState extends State<HomePage> {
                   selected: _invert,
                   onSelected: (v) => _set(() => _invert = v),
                 ),
+                ActionChip(
+                  avatar: const Icon(Icons.rotate_90_degrees_cw_rounded, size: 16),
+                  label: Text(_rotate == 0 ? 'Rotate 90°' : 'Rotated $_rotate°'),
+                  backgroundColor: _rotate != 0 ? cs.secondaryContainer : null,
+                  onPressed: () => _set(() => _rotate = (_rotate + 90) % 360),
+                ),
+                if (_source == Source.image)
+                  FilterChip(
+                    avatar: const Icon(Icons.screen_rotation_rounded, size: 16),
+                    label: const Text('Auto lengthways'),
+                    selected: _autoRotateLandscape,
+                    onSelected: (v) => _set(() {
+                      _autoRotateLandscape = v;
+                      if (v && _photo != null && _photo!.width > _photo!.height) {
+                        _rotate = 90;
+                      } else if (!v) {
+                        _rotate = 0;
+                      }
+                    }),
+                  ),
               ],
             ),
             const SizedBox(height: 8),

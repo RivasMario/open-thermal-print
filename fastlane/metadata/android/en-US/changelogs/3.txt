@@ -1,0 +1,4 @@
+v1.0.2:
+- Added Rotate 90° control (0°/90°/180°/270°) in Style & Imaging so photos, labels, notes, text, and stickers can print lengthways down the roll
+- Added "Auto lengthways" toggle (on by default) to automatically rotate wide landscape photos 90° for sharper, ~2x larger prints
+- Added local-only crash report saver with an optional Share banner on next launch (still zero INTERNET permission)
