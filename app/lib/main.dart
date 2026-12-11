@@ -223,7 +223,10 @@ class _HomePageState extends State<HomePage> {
   bool _autoRotateLandscape = false;
   int _rotate = 0;
   int _feedRows = 40;
+  int _feedRowsMxw = 96;
   int? _gapThreshold;
+
+  int get _activeFeedRows => _link?.dialect == Dialect.mxw ? _feedRowsMxw : _feedRows;
   String? _lastCrash;
 
   double _progress = 0;
@@ -261,6 +264,7 @@ class _HomePageState extends State<HomePage> {
       _squeeze = p.getBool('squeeze') ?? _squeeze;
       _autoRotateLandscape = p.getBool('autoRotateLandscape') ?? _autoRotateLandscape;
       _feedRows = p.getInt('feedRows') ?? _feedRows;
+      _feedRowsMxw = p.getInt('feedRowsMxw') ?? _feedRowsMxw;
       _gapThreshold = p.getInt('gapThreshold');
       _lastCrash = p.getString('lastCrash');
     });
@@ -337,6 +341,7 @@ class _HomePageState extends State<HomePage> {
     p.setBool('squeeze', _squeeze);
     p.setBool('autoRotateLandscape', _autoRotateLandscape);
     p.setInt('feedRows', _feedRows);
+    p.setInt('feedRowsMxw', _feedRowsMxw);
   }
 
   void log(String s) {
@@ -447,6 +452,7 @@ class _HomePageState extends State<HomePage> {
         _link = link;
         _tab = 0;
       });
+      unawaited(_rebuild());
       await _prefs?.setString('lastPrinter', d.id);
     } catch (e) {
       log('connect failed: $e');
@@ -527,7 +533,7 @@ class _HomePageState extends State<HomePage> {
     final saved = (rawRows - bmp.rows).clamp(0, rawRows);
     bmp = isLabel ? bmp : repeat(bmp, _copies);
     final content = bmp;
-    if (!isLabel) bmp = feed(bmp, _feedRows);
+    if (!isLabel) bmp = feed(bmp, _activeFeedRows);
     final png = Uint8List.fromList(img.encodePng(prev));
     if (!mounted) return;
     setState(() {
@@ -614,10 +620,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _printQueue() async {
     if (_queue.isEmpty) return;
-    final b = feed(concat(_queue), _feedRows);
+    final b = feed(concat(_queue), _activeFeedRows);
     await _printJob(
       b,
-      summary: 'source=queue items=${_queue.length} feed=${rowsToMm(_feedRows).toStringAsFixed(1)}mm total=${rowsToMm(b.rows).toStringAsFixed(1)}mm (${b.rows} rows)',
+      summary: 'source=queue items=${_queue.length} feed=${rowsToMm(_activeFeedRows).toStringAsFixed(1)}mm total=${rowsToMm(b.rows).toStringAsFixed(1)}mm (${b.rows} rows)',
     );
     if (mounted) setState(_queue.clear);
   }
@@ -1075,7 +1081,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${formatPaperLength(_queue.fold<int>(0, (a, b) => a + b.rows + 16) + _feedRows)} on one strip, one tear-off',
+                          '${formatPaperLength(_queue.fold<int>(0, (a, b) => a + b.rows + 16) + _activeFeedRows)} on one strip, one tear-off',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSecondaryContainer),
                         ),
                       ],
@@ -1610,7 +1616,20 @@ class _HomePageState extends State<HomePage> {
               value: _squeeze,
               onChanged: (v) => _set(() => _squeeze = v),
             ),
-            _slider('Tear-off feed (mm)', _feedRows / 8, 0, 25, (v) => _set(() => _feedRows = (v * 8).round())),
+            _slider(
+              link?.dialect == Dialect.mxw ? 'Tear-off feed · MXW01 (mm)' : 'Tear-off feed · Classic (mm)',
+              _activeFeedRows / 8,
+              0,
+              30,
+              (v) => _set(() {
+                final rows = (v * 8).round();
+                if (link?.dialect == Dialect.mxw) {
+                  _feedRowsMxw = rows;
+                } else {
+                  _feedRows = rows;
+                }
+              }),
+            ),
             Row(
               children: [
                 Expanded(
@@ -1653,6 +1672,7 @@ class _HomePageState extends State<HomePage> {
                     setState(() => link.dialect = s.first);
                     log('manual dialect set to ${link.dialect.name}');
                     unawaited(link.requestStatus());
+                    unawaited(_rebuild());
                   },
                 ),
               ),
