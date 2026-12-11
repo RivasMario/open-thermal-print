@@ -448,7 +448,6 @@ class _HomePageState extends State<HomePage> {
         _tab = 0;
       });
       await _prefs?.setString('lastPrinter', d.id);
-      await link.requestStatus();
     } catch (e) {
       log('connect failed: $e');
       await link.disconnect();
@@ -1628,6 +1627,28 @@ class _HomePageState extends State<HomePage> {
                 child: const Text('Learn gap'),
               ),
             ),
+            if (link != null) ...[
+              const SizedBox(height: 6),
+              Text('Protocol dialect', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<Dialect>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: Dialect.catPrinter, label: Text('Classic (51 78)')),
+                    ButtonSegment(value: Dialect.mxw, label: Text('MXW (22 21)')),
+                  ],
+                  selected: {link.dialect},
+                  onSelectionChanged: (s) {
+                    setState(() => link.dialect = s.first);
+                    log('manual dialect set to ${link.dialect.name}');
+                    unawaited(link.requestStatus());
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Bit order: LSB first'),

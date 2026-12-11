@@ -1,0 +1,4 @@
+v1.0.5:
+- Fixed SC03h and other classic 51 78 cat printers that advertise AF30 (previously misdetected as MXW01 22 21)
+- Added automatic live 22 21 / 51 78 status handshake probing on connect so the app locks onto whichever protocol responds
+- Added a manual Classic (51 78) / MXW (22 21) protocol switcher in the Printer tab

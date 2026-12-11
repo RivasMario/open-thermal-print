@@ -8,6 +8,7 @@ from otp import ble, cli, frame, imaging
 def test_detect_dialect():
     assert ble.detect_dialect("MXW01", []) == "mxw01"
     assert ble.detect_dialect("V5X-1234", []) == "mxw01"
+    assert ble.detect_dialect("SC03h-0131", ["0000af30-0000-1000-8000-00805f9b34fb"]) == "classic"
     assert ble.detect_dialect("Unknown", ["0000af30-0000-1000-8000-00805f9b34fb"]) == "mxw01"
     assert ble.detect_dialect("GB01", ["0000ae30-0000-1000-8000-00805f9b34fb"]) == "classic"
 

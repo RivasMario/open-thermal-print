@@ -47,13 +47,18 @@ class DiscoveredPrinter:
         return DIALECT_LABELS.get(self.dialect, self.dialect)
 
 
+CLASSIC_NAME_PREFIXES = ("SC03", "X6", "X5", "GB0", "GT0", "MX0", "V5G")
+
+
 def detect_dialect(name: str | None, service_uuids: Iterable[str] = ()) -> str:
     """Detect printer protocol dialect ('mxw01' for 22 21, 'classic' for 51 78)."""
-    uuids = {u.lower() for u in service_uuids}
-    if AF30_SERVICE in uuids:
-        return "mxw01"
     upper = (name or "").strip().upper()
     if any(upper.startswith(prefix) for prefix in MXW_NAME_PREFIXES):
+        return "mxw01"
+    if any(upper.startswith(prefix) for prefix in CLASSIC_NAME_PREFIXES):
+        return "classic"
+    uuids = {u.lower() for u in service_uuids}
+    if AF30_SERVICE in uuids:
         return "mxw01"
     return "classic"
 

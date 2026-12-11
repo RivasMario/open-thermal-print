@@ -79,6 +79,9 @@ final knownServices = <Uuid>[
 /// Advertised name prefixes that use the `22 21` dialect.
 const _mxwNames = ['MXW01', 'MXW009', 'MXW010', 'V5X'];
 
+/// Advertised name prefixes known to use classic `51 78` even when advertising `AF30`.
+const _classicNames = ['SC03', 'X6', 'X5', 'GB0', 'GT0', 'MX0', 'V5G'];
+
 class PrinterLink {
   PrinterLink(this.ble, this.device, this.log, {this.onDisconnected});
 
@@ -118,10 +121,13 @@ class PrinterLink {
   }
 
   Future<void> connect() async {
+    final upper = device.name.trim().toUpperCase();
+    final isKnownMxw = _mxwNames.any(upper.startsWith);
+    final isKnownClassic = _classicNames.any(upper.startsWith);
     final advertisesAf30 = device.serviceUuids.contains(_u16('af30'));
-    dialect = (advertisesAf30 || _mxwNames.any((p) => device.name.toUpperCase().startsWith(p)))
+    dialect = isKnownMxw
         ? Dialect.mxw
-        : Dialect.catPrinter;
+        : (isKnownClassic ? Dialect.catPrinter : (advertisesAf30 ? Dialect.mxw : Dialect.catPrinter));
     _challenge = await ChallengeResponder.load();
     final ready = Completer<void>();
     _conn = ble
@@ -180,7 +186,33 @@ class PrinterLink {
       _notifySub = ble.subscribeToCharacteristic(_notify!).listen(_onNotify, onError: (Object e) => log('notify error $e'));
       // Let Android finish writing the CCCD descriptor before the first command.
       await Future<void>.delayed(const Duration(milliseconds: 120));
+      await _probeDialect();
     }
+  }
+
+  /// Probe the connected printer with status requests so we lock onto whichever dialect
+  /// (`22 21` or `51 78`) actually responds, even if the advertised service UUID is ambiguous.
+  Future<void> _probeDialect() async {
+    final order = dialect == Dialect.mxw
+        ? [Dialect.mxw, Dialect.catPrinter]
+        : [Dialect.catPrinter, Dialect.mxw];
+    for (final candidate in order) {
+      if (!isConnected) return;
+      final expectedCmd = candidate == Dialect.mxw ? 0xA1 : 0xA3;
+      final waiter = _frames.stream
+          .firstWhere((f) => f.cmd == expectedCmd)
+          .timeout(const Duration(milliseconds: 1000))
+          .then<Frame?>((f) => f)
+          .catchError((_) => null);
+      await _write(_cmd!, candidate == Dialect.mxw ? Mxw.status() : Cat.status());
+      final reply = await waiter;
+      if (reply != null) {
+        dialect = candidate;
+        log('dialect confirmed: ${dialect.name}');
+        return;
+      }
+    }
+    log('no status reply; keeping dialect=${dialect.name}');
   }
 
   void _pickCharacteristics(List<Service> services) {
@@ -228,7 +260,16 @@ class PrinterLink {
     log('<- ${hex(raw)}');
     // During gap learning the printer streams 11-byte sensor frames; the reading is bytes 7..8.
     if (_gapReadings != null && raw.length == 11) _onGapReading((raw[7] << 8) | raw[8]);
-    final f = parseFrame(dialect, raw);
+    Frame? f = parseFrame(dialect, raw);
+    if (f == null) {
+      final alt = dialect == Dialect.mxw ? Dialect.catPrinter : Dialect.mxw;
+      final altFrame = parseFrame(alt, raw);
+      if (altFrame != null) {
+        dialect = alt;
+        f = altFrame;
+        log('auto-switched dialect to ${dialect.name} from reply');
+      }
+    }
     if (f == null) return;
     if (dialect == Dialect.mxw && f.cmd == 0xB2) _gapAcked = true;
     if (f.cmd == 0xAE) {
