@@ -168,6 +168,7 @@ class _HomePageState extends State<HomePage> {
   SharedPreferences? _prefs;
   StreamSubscription<DiscoveredDevice>? _scan;
   PrinterLink? _link;
+  DiscoveredDevice? _lastDevice;
   bool _scanning = false;
   bool _busy = false;
   int _tab = 0;
@@ -399,6 +400,15 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() => _scanning = false);
   }
 
+  Future<void> _reconnectLast() async {
+    final prev = _lastDevice;
+    if (prev != null && !_busy) {
+      await _connect(prev);
+    } else {
+      await _startScan(autoConnect: true);
+    }
+  }
+
   Future<void> _connect(DiscoveredDevice d) async {
     await _stopScan();
     await _link?.disconnect();
@@ -407,7 +417,28 @@ class _HomePageState extends State<HomePage> {
       _link = null;
       _busy = true;
     });
-    final link = PrinterLink(_ble, d, log);
+    _lastDevice = d;
+    late final PrinterLink link;
+    link = PrinterLink(
+      _ble,
+      d,
+      log,
+      onDisconnected: () {
+        if (!mounted || _link != link) return;
+        log('printer connection lost');
+        unawaited(link.disconnect());
+        setState(() {
+          _link = null;
+          _busy = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${link.name} disconnected'),
+            action: SnackBarAction(label: 'Reconnect', onPressed: () => unawaited(_reconnectLast())),
+          ),
+        );
+      },
+    );
     try {
       await link.connect();
       link.gapThreshold = _gapThreshold;
@@ -611,7 +642,29 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (e) {
       log('print failed: $e');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Print failed: $e')));
+      final msg = e.toString();
+      final dropped = !link.isConnected ||
+          msg.contains('Disconnected') ||
+          msg.contains('disconnected') ||
+          msg.contains('service_discovery_failure') ||
+          msg.contains('did not acknowledge');
+      if (dropped) {
+        unawaited(link.disconnect());
+        if (mounted && _link == link) setState(() => _link = null);
+      }
+      if (mounted) {
+        final friendly = dropped
+            ? 'Printer connection lost — turn it on and tap Reconnect.'
+            : 'Print failed: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(friendly),
+            action: dropped
+                ? SnackBarAction(label: 'Reconnect', onPressed: () => unawaited(_reconnectLast()))
+                : null,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

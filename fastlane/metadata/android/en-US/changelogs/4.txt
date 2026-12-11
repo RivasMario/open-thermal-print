@@ -1,0 +1,5 @@
+v1.0.3:
+- Detects when the printer powers off or disconnects over BLE immediately instead of keeping a stale "Connected" state
+- Adds a 1-tap Reconnect button when the printer disconnects
+- Stops claiming "Printed!" when the printer fails to acknowledge A9 print start (shows a clean reconnect prompt instead)
+- Subscribes to ae04 only during label-gap learning and adds a short CCCD settle delay after connecting for rock-solid reconnects

@@ -80,11 +80,12 @@ final knownServices = <Uuid>[
 const _mxwNames = ['MXW01', 'MXW009', 'MXW010', 'V5X'];
 
 class PrinterLink {
-  PrinterLink(this.ble, this.device, this.log);
+  PrinterLink(this.ble, this.device, this.log, {this.onDisconnected});
 
   final FlutterReactiveBle ble;
   final DiscoveredDevice device;
   final void Function(String) log;
+  final VoidCallback? onDisconnected;
 
   late Dialect dialect;
   QualifiedCharacteristic? _cmd;
@@ -99,10 +100,22 @@ class PrinterLink {
 
   final _frames = StreamController<Frame>.broadcast();
   final ValueNotifier<PrinterStatus?> status = ValueNotifier<PrinterStatus?>(null);
+  bool _connected = false;
   bool _paused = false;
   bool _disposed = false;
 
+  bool get isConnected => _connected && !_disposed;
   String get name => device.name.isEmpty ? device.id : device.name;
+
+  void _handleRemoteDisconnect() {
+    if (_disposed) return;
+    _connected = false;
+    unawaited(_auxNotifySub?.cancel());
+    _auxNotifySub = null;
+    unawaited(_notifySub?.cancel());
+    _notifySub = null;
+    onDisconnected?.call();
+  }
 
   Future<void> connect() async {
     final advertisesAf30 = device.serviceUuids.contains(_u16('af30'));
@@ -115,10 +128,27 @@ class PrinterLink {
         .connectToDevice(id: device.id, connectionTimeout: const Duration(seconds: 15))
         .listen((u) {
       log('link: ${u.connectionState.name}');
-      if (u.connectionState == DeviceConnectionState.connected && !ready.isCompleted) ready.complete();
+      if (u.connectionState == DeviceConnectionState.connected) {
+        _connected = true;
+        if (!ready.isCompleted) ready.complete();
+      } else if (u.connectionState == DeviceConnectionState.disconnected) {
+        final wasConnected = _connected;
+        _connected = false;
+        if (!ready.isCompleted) {
+          ready.completeError(u.failure?.message ?? 'Disconnected before ready');
+        } else if (wasConnected) {
+          _handleRemoteDisconnect();
+        }
+      }
       if (u.failure != null && !ready.isCompleted) ready.completeError(u.failure!.message);
     }, onError: (Object e) {
-      if (!ready.isCompleted) ready.completeError(e);
+      if (!ready.isCompleted) {
+        ready.completeError(e);
+      } else if (_connected) {
+        _handleRemoteDisconnect();
+      }
+    }, onDone: () {
+      if (_connected) _handleRemoteDisconnect();
     });
     await ready.future;
 
@@ -148,11 +178,8 @@ class PrinterLink {
 
     if (_notify != null) {
       _notifySub = ble.subscribeToCharacteristic(_notify!).listen(_onNotify, onError: (Object e) => log('notify error $e'));
-    }
-    if (_auxNotify != null) {
-      _auxNotifySub = ble
-          .subscribeToCharacteristic(_auxNotify!)
-          .listen(_onAuxNotify, onError: (Object e) => log('aux notify error $e'));
+      // Let Android finish writing the CCCD descriptor before the first command.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
     }
   }
 
@@ -223,6 +250,7 @@ class PrinterLink {
   }
 
   Future<void> _write(QualifiedCharacteristic c, Uint8List bytes, {bool quiet = false}) async {
+    if (!isConnected) throw StateError('Printer disconnected');
     if (!quiet) log('-> ${hex(bytes)}');
     await ble.writeCharacteristicWithoutResponse(c, value: bytes);
   }
@@ -255,20 +283,32 @@ class PrinterLink {
   /// Feed label paper and learn the gap sensor level. Returns the threshold, or null.
   Future<int?> learnGap({Duration timeout = const Duration(seconds: 12)}) async {
     if (dialect != Dialect.mxw) throw UnsupportedError('Gap learning is only known for 22 21 printers');
+    if (!isConnected) throw StateError('Printer disconnected');
     _gapReadings = [];
     lastGapReadingsCount = 0;
     _gapAcked = false;
     gapThreshold = null;
-    await _write(_cmd!, Mxw.learnGap());
-    final start = DateTime.now();
-    final deadline = start.add(timeout);
-    while (DateTime.now().isBefore(deadline) && gapThreshold == null) {
+    if (_auxNotify != null) {
+      _auxNotifySub = ble
+          .subscribeToCharacteristic(_auxNotify!)
+          .listen(_onAuxNotify, onError: (Object e) => log('aux notify error $e'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      if (_gapAcked && lastGapReadingsCount == 0 && DateTime.now().difference(start) >= const Duration(seconds: 4)) {
-        break;
-      }
     }
-    _gapReadings = null;
+    try {
+      await _write(_cmd!, Mxw.learnGap());
+      final start = DateTime.now();
+      final deadline = start.add(timeout);
+      while (isConnected && DateTime.now().isBefore(deadline) && gapThreshold == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (_gapAcked && lastGapReadingsCount == 0 && DateTime.now().difference(start) >= const Duration(seconds: 4)) {
+          break;
+        }
+      }
+    } finally {
+      await _auxNotifySub?.cancel();
+      _auxNotifySub = null;
+      _gapReadings = null;
+    }
     log(gapThreshold == null
         ? (lastGapReadingsCount == 0 ? 'gap sensor not reported (0 readings)' : 'gap not found ($lastGapReadingsCount readings)')
         : 'gap threshold $gapThreshold');
@@ -311,9 +351,10 @@ class PrinterLink {
     final total = pieces.fold<int>(0, (a, b) => a + b.length);
     var sent = 0;
     for (final piece in pieces) {
-      while (_paused) {
+      while (_paused && isConnected) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
+      if (!isConnected) throw StateError('Printer disconnected during print');
       await _write(c, piece, quiet: true);
       sent += piece.length;
       onProgress?.call(sent / total);
@@ -328,6 +369,7 @@ class PrinterLink {
   }
 
   Future<void> _printMxw(Bitmap bmp, {required int density, required bool label, void Function(double)? onProgress}) async {
+    if (!isConnected) throw StateError('Printer disconnected — reconnect and try again.');
     await setDensity(density);
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
@@ -335,7 +377,7 @@ class PrinterLink {
     await _write(_cmd!, Mxw.startPrint(bmp.rows, mode: label ? MxwMode.label : MxwMode.mono));
     final f = await ack;
     if (f == null) {
-      log('no A9 reply; sending anyway');
+      throw StateError('Printer did not acknowledge print job — reconnect and try again.');
     } else if (f.data.isNotEmpty && f.data[0] != 0) {
       throw StateError('Printer refused job, status ${f.data[0].toRadixString(16)}');
     }
@@ -343,7 +385,13 @@ class PrinterLink {
     log('sent ${bmp.bytes.length} bytes (${bmp.rows} rows)');
     final done = _await(0xAA, Duration(seconds: 15 + bmp.rows ~/ 15));
     await _write(_cmd!, Mxw.finishPrint());
-    log((await done) == null ? 'no print-complete signal' : 'printer reports done');
+    final doneFrame = await done;
+    if (doneFrame == null) {
+      log('no print-complete signal');
+      if (!isConnected) throw StateError('Printer disconnected before finishing.');
+    } else {
+      log('printer reports done');
+    }
     if (label) await feedToGap();
   }
 
@@ -385,6 +433,7 @@ class PrinterLink {
 
   Future<void> disconnect() async {
     if (_disposed) return;
+    _connected = false;
     _disposed = true;
     await _auxNotifySub?.cancel();
     await _notifySub?.cancel();
