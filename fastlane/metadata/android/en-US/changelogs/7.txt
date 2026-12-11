@@ -1,0 +1,2 @@
+v1.0.6:
+- Added quick Change photo and Clear buttons directly on the photo preview card so you can swap or dismiss images without scrolling

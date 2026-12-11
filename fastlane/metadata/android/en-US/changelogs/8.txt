@@ -1,0 +1,2 @@
+v1.0.7:
+- Moved the Change photo and Clear buttons above the preview image for faster one-thumb access before scrolling down to print settings

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A clean, offline, open-source replacement for Fun Print &amp; iPrint.</strong><br />
-  One tracker-free Bluetooth app for cheap mini thermal "cat" printers (MXW01, MXW010, V5G, X5, X6, P-series, BQ-series, and more).
+  One tracker-free Bluetooth app for cheap mini thermal "cat" printers (MXW01, MXW010, SC03h, V5G, X5, X6, P-series, BQ-series, and more).
 </p>
 
 <p align="center">
@@ -62,19 +62,20 @@ Cheap Bluetooth pocket printers are great hardware, but their stock vendor apps 
 
 ## Supported Printers
 
-Hardware that looks the same on the outside speaks one of two Bluetooth LE protocols, and this app handles both automatically:
+Hardware that looks the same on the outside speaks one of two Bluetooth LE protocols. On connect, the app runs a **live 2-way dialect auto-probe** (`22 21` and `51 78` status handshakes) and automatically locks onto whichever protocol responds (with a manual switcher in the Printer tab):
 
 - **`22 21` dialect (verified on hardware):** MXW01, MXW009, MXW010, V5X series (advertises service `AF30` / `AE30`).
-- **`51 78` dialect (classic "cat printers"):** GB01, GB02, GB03, GT01, MX06, MX08, X5, X6, V5G, P-series, BQ-series, and compatible 203 DPI 58 mm printers.
+- **`51 78` dialect (verified on hardware — SC03h):** SC03h, GB01, GB02, GB03, GT01, MX06, MX08, X5, X6, V5G, P-series, BQ-series, and compatible 203 DPI 58 mm "cat" printers (including `51 78` printers that advertise `AF30`).
 
-> **MXW01 note:** Tested and printing cleanly on MXW01 hardware with the public release APK (battery % and temperature decoded live). Some MXW01 firmware variants demand a vendor `B3` challenge signature; device-specific keys are intentionally kept out of this clean-room repo (see [docs/BUILDING.md](docs/BUILDING.md)).
+> **Hardware notes:** Both **MXW01 (`22 21`)** and **SC03h (`51 78` classic)** are verified printing cleanly on real hardware with the public release APK (live battery % and temperature decoded on MXW01). Some MXW01 firmware variants demand a vendor `B3` challenge signature; device-specific keys are intentionally kept out of this clean-room repo (see [docs/BUILDING.md](docs/BUILDING.md)).
 
 ---
 
 ## Features
 
-- **Create anything:** Photos (Atkinson, Floyd-Steinberg, or Threshold dithering + brightness/contrast), Text, Notes (sticky, gift tag, name badge, dated, receipt), Labels, Stickers, Doodle canvas, Collage, QR Codes, Checklists, and Banners.
-- **Save paper:** Automatic blank-margin trimming, vertical gap squeezing, print queue, tear-off ruler, and live `mm` paper-saved preview.
+- **Create anything:** Photos (Atkinson, Floyd-Steinberg, or Threshold dithering, brightness/contrast, explicit **Left/Right 90° rotation**, and quick **Change / Clear photo** buttons above the preview), Text, Notes (sticky, gift tag, name badge, dated, receipt), Labels, Stickers, Doodle canvas, Collage, QR Codes, Checklists, and Banners.
+- **Save paper:** Automatic blank-margin trimming, vertical gap squeezing, print queue, 40 mm tear-off calibration ruler, **per-printer tear-off feed** (`12 mm` default for MXW01 / `5 mm` default for Classic `51 78`), and live `mm` paper-saved preview.
+- **Live 2-way dialect auto-probe:** Automatically detects `22 21` vs `51 78` on connect (even when classic printers like `SC03h` advertise `AF30`) plus a manual protocol switcher in the Printer tab.
 - **Share to print:** Share any photo from your gallery straight into Thermal Print (Android).
 - **Desktop CLI (`otp`):** Print images and text from Linux, macOS, or Windows via Python in [`tools/`](tools/).
 - **Built-in BLE log:** View, copy, or share raw BLE hex frames from the **Log** tab for troubleshooting new printer models — still with zero internet permission.
@@ -83,9 +84,9 @@ Hardware that looks the same on the outside speaks one of two Bluetooth LE proto
 
 ## Project Status
 
-- [x] Verified on real MXW01 hardware (`22 21` dialect, live battery &amp; temp readout)
-- [x] Classic `51 78` cat-printer dialect implemented &amp; cross-checked in unit tests
-- [x] Material 3 light/dark stationery UI, serrated receipt preview, Atkinson dithering, print history
+- [x] Verified on real **MXW01** hardware (`22 21` dialect, live battery &amp; temp readout) and **SC03h** hardware (`51 78` classic dialect)
+- [x] Live 2-way dialect auto-probe on connect + manual Classic (`51 78`) / MXW (`22 21`) switcher
+- [x] Material 3 light/dark stationery UI, serrated receipt preview, Left/Right 90° rotation, quick Change/Clear photo buttons, per-printer tear-off feed (`12 mm` MXW01 / `5 mm` Classic), Atkinson dithering, print history
 - [x] Desktop Python CLI (`otp scan`, `print-image`, `print-text`, `feed`, `status`) + 28 unit tests
 - [x] Signed GitHub Releases (APK + Play Store AAB + `SHA256SUMS.txt`) &amp; iOS CI build
 - [ ] Hardware test on a die-cut label printer with an optical gap sensor

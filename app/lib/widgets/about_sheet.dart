@@ -60,7 +60,7 @@ class _AboutPrivacySheetState extends State<_AboutPrivacySheet> {
                   children: [
                     Text('Open Thermal Print', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
-                    Text('Version 1.0.5  ·  MIT License', style: theme.textTheme.bodySmall),
+                    Text('Version 1.0.8  ·  MIT License', style: theme.textTheme.bodySmall),
                   ],
                 ),
               ),

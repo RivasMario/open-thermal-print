@@ -1,0 +1,3 @@
+v1.0.8:
+- Added per-printer default tear-off feed: 12 mm for MXW01 (22 21) printers and 5 mm for Classic (51 78) printers like SC03h
+- Keeps your custom tear-off feed override if you adjust it manually in the Printer tab
