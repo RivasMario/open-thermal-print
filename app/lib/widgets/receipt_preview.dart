@@ -18,6 +18,7 @@ class ThermalReceiptPreview extends StatelessWidget {
     this.ditherLabel,
     this.onAddToQueue,
     this.onChangePhoto,
+    this.onCameraPhoto,
     this.onClearPhoto,
   });
 
@@ -28,6 +29,7 @@ class ThermalReceiptPreview extends StatelessWidget {
   final String? ditherLabel;
   final VoidCallback? onAddToQueue;
   final VoidCallback? onChangePhoto;
+  final VoidCallback? onCameraPhoto;
   final VoidCallback? onClearPhoto;
 
   @override
@@ -71,6 +73,33 @@ class ThermalReceiptPreview extends StatelessWidget {
               ],
             ),
           ),
+
+          // Quick photo swap bar above the photo preview
+          if (onChangePhoto != null || onCameraPhoto != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Row(
+                children: [
+                  if (onChangePhoto != null)
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: onChangePhoto,
+                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        label: const Text('Change photo'),
+                      ),
+                    ),
+                  if (onChangePhoto != null && onCameraPhoto != null) const SizedBox(width: 8),
+                  if (onCameraPhoto != null)
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: onCameraPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                        label: const Text('Camera'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
 
           // Recessed preview bed with realistic serrated paper sheet
           Container(
@@ -145,24 +174,11 @@ class ThermalReceiptPreview extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (onChangePhoto != null || (onAddToQueue != null && !isLabel))
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (onChangePhoto != null)
-                        FilledButton.tonalIcon(
-                          onPressed: onChangePhoto,
-                          icon: const Icon(Icons.photo_library_outlined, size: 18),
-                          label: const Text('Change photo'),
-                        ),
-                      if (onAddToQueue != null && !isLabel)
-                        FilledButton.tonalIcon(
-                          onPressed: onAddToQueue,
-                          icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                          label: const Text('Add to queue'),
-                        ),
-                    ],
+                if (onAddToQueue != null && !isLabel)
+                  FilledButton.tonalIcon(
+                    onPressed: onAddToQueue,
+                    icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                    label: const Text('Add to queue'),
                   ),
               ],
             ),

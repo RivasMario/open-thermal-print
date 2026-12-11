@@ -1105,6 +1105,7 @@ class _HomePageState extends State<HomePage> {
             ditherLabel: _supportsDither ? _ditherMode.label : null,
             onAddToQueue: _source == Source.label ? null : _addToQueue,
             onChangePhoto: _source == Source.image ? () => _pickPhoto(ImageSource.gallery) : null,
+            onCameraPhoto: _source == Source.image ? () => _pickPhoto(ImageSource.camera) : null,
             onClearPhoto: (_source == Source.image && _photo != null) ? _clearPhoto : null,
           )
         else
