@@ -548,6 +548,12 @@ class _HomePageState extends State<HomePage> {
     await _rebuild();
   }
 
+  Future<void> _clearPhoto() async {
+    _photo = null;
+    _rotate = 0;
+    await _rebuild();
+  }
+
   Future<void> _print() async {
     final b = _bitmap;
     if (b != null) {
@@ -1098,6 +1104,8 @@ class _HomePageState extends State<HomePage> {
             isLabel: _source == Source.label,
             ditherLabel: _supportsDither ? _ditherMode.label : null,
             onAddToQueue: _source == Source.label ? null : _addToQueue,
+            onChangePhoto: _source == Source.image ? () => _pickPhoto(ImageSource.gallery) : null,
+            onClearPhoto: (_source == Source.image && _photo != null) ? _clearPhoto : null,
           )
         else
           _emptyPreviewCard(),

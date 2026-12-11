@@ -17,6 +17,8 @@ class ThermalReceiptPreview extends StatelessWidget {
     this.isLabel = false,
     this.ditherLabel,
     this.onAddToQueue,
+    this.onChangePhoto,
+    this.onClearPhoto,
   });
 
   final Uint8List previewPng;
@@ -25,6 +27,8 @@ class ThermalReceiptPreview extends StatelessWidget {
   final bool isLabel;
   final String? ditherLabel;
   final VoidCallback? onAddToQueue;
+  final VoidCallback? onChangePhoto;
+  final VoidCallback? onClearPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +59,15 @@ class ThermalReceiptPreview extends StatelessWidget {
                     backgroundColor: cs.surfaceContainer,
                     foregroundColor: cs.onSurfaceVariant,
                   ),
+                if (onClearPhoto != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Clear photo',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onClearPhoto,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ],
               ],
             ),
           ),
@@ -132,11 +145,24 @@ class ThermalReceiptPreview extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (onAddToQueue != null && !isLabel)
-                  FilledButton.tonalIcon(
-                    onPressed: onAddToQueue,
-                    icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                    label: const Text('Add to queue'),
+                if (onChangePhoto != null || (onAddToQueue != null && !isLabel))
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (onChangePhoto != null)
+                        FilledButton.tonalIcon(
+                          onPressed: onChangePhoto,
+                          icon: const Icon(Icons.photo_library_outlined, size: 18),
+                          label: const Text('Change photo'),
+                        ),
+                      if (onAddToQueue != null && !isLabel)
+                        FilledButton.tonalIcon(
+                          onPressed: onAddToQueue,
+                          icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                          label: const Text('Add to queue'),
+                        ),
+                    ],
                   ),
               ],
             ),
