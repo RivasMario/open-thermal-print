@@ -16,11 +16,23 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "otp/share").also {
             it.setMethodCallHandler { call, result ->
-                if (call.method == "takeShared") {
-                    result.success(pending)
-                    pending = null
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "takeShared" -> {
+                        result.success(pending)
+                        pending = null
+                    }
+                    "shareText" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        val subject = call.argument<String>("subject") ?: "Open Thermal Print Log"
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        startActivity(Intent.createChooser(send, "Share log"))
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
             }
         }

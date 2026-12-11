@@ -49,14 +49,9 @@ class _AboutPrivacySheetState extends State<_AboutPrivacySheet> {
           // App identity header
           Row(
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(Icons.receipt_long_rounded, color: cs.onPrimary, size: 28),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset('assets/logo.png', width: 52, height: 52, fit: BoxFit.cover),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -65,7 +60,7 @@ class _AboutPrivacySheetState extends State<_AboutPrivacySheet> {
                   children: [
                     Text('Open Thermal Print', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
-                    Text('Version 1.0.0  ·  MIT License', style: theme.textTheme.bodySmall),
+                    Text('Version 1.0.1  ·  MIT License', style: theme.textTheme.bodySmall),
                   ],
                 ),
               ),

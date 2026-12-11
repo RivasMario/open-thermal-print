@@ -12,6 +12,8 @@
   <a href="https://github.com/RivasMario/open-thermal-print/releases/latest"><strong>Download latest Android APK (GitHub Releases)</strong></a>
 </p>
 
+> **Android sideload note:** Until the app is listed on Google Play or F-Droid, Android's Play Protect shows an *"Unrecognized developer / Unsafe app blocked"* prompt for any APK signed with a new personal key. Tap **More details → Install anyway** to install, and verify the APK hash against `SHA256SUMS.txt` on the release page.
+
 These printers are usually sold with vendor apps such as **Fun Print** and **iPrint**. Each app only supports some models, and they ship with ad, push and analytics SDKs plus permissions a printer doesn't need. Hardware that looks the same on the outside speaks the same protocol, so one app can drive all of them.
 
 ## Status

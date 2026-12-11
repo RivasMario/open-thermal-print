@@ -279,9 +279,12 @@ class _HomePageState extends State<HomePage> {
         await _prefs?.setInt('gapThreshold', t);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t == null ? 'No gap found. Is label paper loaded?' : 'Label gap learned')),
-        );
+        final msg = t != null
+            ? 'Label gap learned'
+            : (link.lastGapReadingsCount == 0
+                ? 'No gap sensor detected on this printer. Use continuous paper or fixed-height labels.'
+                : 'No label gap found. Make sure die-cut label paper is loaded.');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (e) {
       log('learn failed: $e');
@@ -616,14 +619,9 @@ class _HomePageState extends State<HomePage> {
         titleSpacing: 16,
         title: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.receipt_long_rounded, size: 18, color: cs.onPrimary),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: Image.asset('assets/logo.png', width: 32, height: 32, fit: BoxFit.cover),
             ),
             const SizedBox(width: 10),
             const Text('Thermal Print'),
@@ -1621,6 +1619,26 @@ class _HomePageState extends State<HomePage> {
                   icon: const Icon(Icons.delete_sweep_outlined, size: 18),
                   label: const Text('Clear'),
                 ),
+              TextButton.icon(
+                onPressed: _log.isEmpty
+                    ? null
+                    : () async {
+                        final text = _log.reversed.join('\n');
+                        try {
+                          await _share.invokeMethod<bool>('shareText', {
+                            'subject': 'Open Thermal Print BLE Log',
+                            'text': text,
+                          });
+                        } catch (_) {
+                          await Clipboard.setData(ClipboardData(text: text));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Log copied')));
+                          }
+                        }
+                      },
+                icon: const Icon(Icons.share_rounded, size: 18),
+                label: const Text('Share'),
+              ),
               TextButton.icon(
                 onPressed: _log.isEmpty
                     ? null

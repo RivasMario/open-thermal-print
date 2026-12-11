@@ -90,8 +90,10 @@ class PrinterLink {
   QualifiedCharacteristic? _cmd;
   QualifiedCharacteristic? _data;
   QualifiedCharacteristic? _notify;
+  QualifiedCharacteristic? _auxNotify;
   StreamSubscription<ConnectionStateUpdate>? _conn;
   StreamSubscription<List<int>>? _notifySub;
+  StreamSubscription<List<int>>? _auxNotifySub;
   ChallengeResponder? _challenge;
   int _mtu = 23;
 
@@ -147,6 +149,11 @@ class PrinterLink {
     if (_notify != null) {
       _notifySub = ble.subscribeToCharacteristic(_notify!).listen(_onNotify, onError: (Object e) => log('notify error $e'));
     }
+    if (_auxNotify != null) {
+      _auxNotifySub = ble
+          .subscribeToCharacteristic(_auxNotify!)
+          .listen(_onAuxNotify, onError: (Object e) => log('aux notify error $e'));
+    }
   }
 
   void _pickCharacteristics(List<Service> services) {
@@ -163,11 +170,12 @@ class PrinterLink {
         return null;
       }
 
-      final c1 = find('01'), c2 = find('02'), c3 = find('03');
+      final c1 = find('01'), c2 = find('02'), c3 = find('03'), c4 = find('04');
       if (c1 != null && (c1.isWritableWithoutResponse || c1.isWritableWithResponse)) {
         _cmd = q(s, c1);
         if (c2 != null && c2.isNotifiable) _notify = q(s, c2);
         if (c3 != null && (c3.isWritableWithoutResponse || c3.isWritableWithResponse)) _data = q(s, c3);
+        if (c4 != null && c4.isNotifiable && c4.id != c2?.id) _auxNotify = q(s, c4);
       }
       if (_cmd != null) break;
     }
@@ -184,12 +192,18 @@ class PrinterLink {
     _data ??= _cmd;
   }
 
+  void _onAuxNotify(List<int> raw) {
+    log('<- [aux] ${hex(raw)}');
+    if (_gapReadings != null && raw.length == 11) _onGapReading((raw[7] << 8) | raw[8]);
+  }
+
   void _onNotify(List<int> raw) {
     log('<- ${hex(raw)}');
     // During gap learning the printer streams 11-byte sensor frames; the reading is bytes 7..8.
     if (_gapReadings != null && raw.length == 11) _onGapReading((raw[7] << 8) | raw[8]);
     final f = parseFrame(dialect, raw);
     if (f == null) return;
+    if (dialect == Dialect.mxw && f.cmd == 0xB2) _gapAcked = true;
     if (f.cmd == 0xAE) {
       _paused = f.data.isNotEmpty && f.data[0] != 0;
       log(_paused ? 'printer busy, pausing' : 'printer ready, resuming');
@@ -233,24 +247,37 @@ class PrinterLink {
 
   /// Saved gap-sensor threshold from [learnGap]; null until learned.
   int? gapThreshold;
+  /// Number of 11-byte sensor readings observed during the last [learnGap] call.
+  int lastGapReadingsCount = 0;
+  bool _gapAcked = false;
   List<int>? _gapReadings;
 
   /// Feed label paper and learn the gap sensor level. Returns the threshold, or null.
   Future<int?> learnGap({Duration timeout = const Duration(seconds: 12)}) async {
     if (dialect != Dialect.mxw) throw UnsupportedError('Gap learning is only known for 22 21 printers');
     _gapReadings = [];
+    lastGapReadingsCount = 0;
+    _gapAcked = false;
+    gapThreshold = null;
     await _write(_cmd!, Mxw.learnGap());
-    final deadline = DateTime.now().add(timeout);
+    final start = DateTime.now();
+    final deadline = start.add(timeout);
     while (DateTime.now().isBefore(deadline) && gapThreshold == null) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (_gapAcked && lastGapReadingsCount == 0 && DateTime.now().difference(start) >= const Duration(seconds: 4)) {
+        break;
+      }
     }
     _gapReadings = null;
-    log(gapThreshold == null ? 'gap not found' : 'gap threshold $gapThreshold');
+    log(gapThreshold == null
+        ? (lastGapReadingsCount == 0 ? 'gap sensor not reported (0 readings)' : 'gap not found ($lastGapReadingsCount readings)')
+        : 'gap threshold $gapThreshold');
     return gapThreshold;
   }
 
   void _onGapReading(int v) {
     final r = _gapReadings!..add(v);
+    lastGapReadingsCount = r.length;
     if (r.length < 4) return;
     final last = r.sublist(r.length - 4);
     final avg = last.reduce((a, b) => a + b) ~/ 4;
@@ -359,6 +386,7 @@ class PrinterLink {
   Future<void> disconnect() async {
     if (_disposed) return;
     _disposed = true;
+    await _auxNotifySub?.cancel();
     await _notifySub?.cancel();
     await _conn?.cancel();
     await _frames.close();

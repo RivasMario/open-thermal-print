@@ -1,0 +1,4 @@
+v1.0.1:
+- Full-bleed app icon on Android (fixes monochrome themed-icon override and adaptive border) and displays the new logo in the AppBar and About sheet
+- Added 1-tap Share button in the BLE & Protocol Log tab (uses native Android share sheet, still zero INTERNET permission)
+- Subscribes to auxiliary notify characteristic (ae04) during label-gap learning and shows a clear message when a printer does not report a gap sensor
