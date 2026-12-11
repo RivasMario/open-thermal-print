@@ -220,7 +220,7 @@ class _HomePageState extends State<HomePage> {
   DitherMode _ditherMode = DitherMode.atkinson;
   bool _lsbFirst = true;
   bool _trim = true;
-  bool _autoRotateLandscape = true;
+  bool _autoRotateLandscape = false;
   int _rotate = 0;
   int _feedRows = 40;
   int? _gapThreshold;
@@ -285,7 +285,7 @@ class _HomePageState extends State<HomePage> {
       if (decoded == null) return log('shared file is not an image');
       _photo = img.bakeOrientation(decoded);
       final autoRot = (_autoRotateLandscape && _photo!.width > _photo!.height) ? 90 : 0;
-      log('received shared image ${decoded.width}x${decoded.height}');
+      log('received shared image ${_photo!.width}x${_photo!.height}');
       if (!mounted) return;
       setState(() {
         if (_source != Source.label) _source = Source.image;
@@ -552,7 +552,14 @@ class _HomePageState extends State<HomePage> {
   Future<void> _print() async {
     final b = _bitmap;
     if (b != null) {
-      await _printJob(b, label: _source == Source.label, copies: _source == Source.label ? _copies : 1);
+      final isLabel = _source == Source.label;
+      final contentRows = _content?.rows ?? b.rows;
+      final feedRows = isLabel ? 0 : (b.rows - contentRows).clamp(0, b.rows);
+      final summary = 'source=${_source.name} rot=$_rotate° dither=${_ditherMode.name} '
+          'density=${_density.round()} content=${rowsToMm(contentRows).toStringAsFixed(1)}mm ($contentRows rows) '
+          'feed=${rowsToMm(feedRows).toStringAsFixed(1)}mm ($feedRows rows) '
+          'total=${rowsToMm(b.rows).toStringAsFixed(1)}mm (${b.rows} rows)';
+      await _printJob(b, label: isLabel, copies: isLabel ? _copies : 1, summary: summary);
     }
   }
 
@@ -602,22 +609,30 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _printQueue() async {
     if (_queue.isEmpty) return;
-    await _printJob(feed(concat(_queue), _feedRows));
+    final b = feed(concat(_queue), _feedRows);
+    await _printJob(
+      b,
+      summary: 'source=queue items=${_queue.length} feed=${rowsToMm(_feedRows).toStringAsFixed(1)}mm total=${rowsToMm(b.rows).toStringAsFixed(1)}mm (${b.rows} rows)',
+    );
     if (mounted) setState(_queue.clear);
   }
 
   Future<void> _printRuler() async {
     final (_, bmp) = prepare(await renderTearRuler(), lsbFirst: _lsbFirst, dither: false);
-    await _printJob(bmp);
+    await _printJob(
+      bmp,
+      summary: 'source=tear_ruler length=${rowsToMm(bmp.rows).toStringAsFixed(1)}mm (${bmp.rows} rows, no extra feed)',
+    );
   }
 
-  Future<void> _printJob(Bitmap bmp, {bool label = false, int copies = 1}) async {
+  Future<void> _printJob(Bitmap bmp, {bool label = false, int copies = 1, String? summary}) async {
     final link = _link;
     if (link == null) return;
     setState(() {
       _busy = true;
       _progress = 0;
     });
+    if (summary != null) log('job: $summary');
     final sw = Stopwatch()..start();
     try {
       for (var i = 0; i < copies; i++) {
@@ -633,7 +648,10 @@ class _HomePageState extends State<HomePage> {
           },
         );
       }
-      log('printed ${bmp.rows} rows in ${sw.elapsedMilliseconds} ms');
+      final totalMm = rowsToMm(bmp.rows) * copies;
+      final secs = sw.elapsedMilliseconds / 1000.0;
+      final speed = secs > 0 ? (totalMm / secs).toStringAsFixed(1) : '?';
+      log('printed ${bmp.rows * copies} rows (${totalMm.toStringAsFixed(1)}mm) in ${sw.elapsedMilliseconds} ms ($speed mm/s)');
       _remember(bmp);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -967,11 +985,22 @@ class _HomePageState extends State<HomePage> {
                   onSelected: (v) => _set(() => _invert = v),
                 ),
                 ActionChip(
+                  avatar: const Icon(Icons.rotate_90_degrees_ccw_rounded, size: 16),
+                  label: const Text('Left 90°'),
+                  onPressed: () => _set(() => _rotate = (_rotate + 270) % 360),
+                ),
+                ActionChip(
                   avatar: const Icon(Icons.rotate_90_degrees_cw_rounded, size: 16),
-                  label: Text(_rotate == 0 ? 'Rotate 90°' : 'Rotated $_rotate°'),
-                  backgroundColor: _rotate != 0 ? cs.secondaryContainer : null,
+                  label: const Text('Right 90°'),
                   onPressed: () => _set(() => _rotate = (_rotate + 90) % 360),
                 ),
+                if (_rotate != 0)
+                  ActionChip(
+                    avatar: const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text('$_rotate° (Reset)'),
+                    backgroundColor: cs.secondaryContainer,
+                    onPressed: () => _set(() => _rotate = 0),
+                  ),
                 if (_source == Source.image)
                   FilterChip(
                     avatar: const Icon(Icons.screen_rotation_rounded, size: 16),

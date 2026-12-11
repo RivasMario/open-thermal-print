@@ -1,0 +1,5 @@
+v1.0.4:
+- Replaced single rotate button with explicit Left 90° and Right 90° buttons (plus angle badge to reset) so you can orient every print whichever way you want
+- Turned "Auto lengthways" OFF by default (opt-in chip only) so landscape photos never rotate unexpectedly
+- Updated tear-off calibration ruler to 40 mm with explicit "mm" marks and "TEAR AT BLADE" guide
+- Logs exact print summary (source, rotation, dithering, content mm, tear-off feed mm, total mm, and feed speed mm/s) in the local BLE log

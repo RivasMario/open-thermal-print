@@ -268,7 +268,7 @@ Bitmap concat(List<Bitmap> parts, {int gap = 16}) {
 
 /// Ruler for measuring the distance from the print head to the tear bar.
 /// Numbers give millimetres from the END of the strip: tear it off and read the number at the torn edge.
-Future<img.Image> renderTearRuler({int lengthMm = 30}) {
+Future<img.Image> renderTearRuler({int lengthMm = 40}) {
   final h = lengthMm * 8;
   return _paint(headWidth, h, (c) {
     final p = Paint()
@@ -277,16 +277,24 @@ Future<img.Image> renderTearRuler({int lengthMm = 30}) {
     for (var mm = 0; mm <= lengthMm; mm++) {
       final y = (h - mm * 8).toDouble().clamp(1, h - 1).toDouble();
       final long = mm % 5 == 0;
-      c.drawLine(Offset(0, y), Offset(long ? 120 : 60, y), p);
-      c.drawLine(Offset(headWidth - (long ? 120.0 : 60.0), y), Offset(headWidth.toDouble(), y), p);
-      if (long && mm > 0) {
+      c.drawLine(Offset(0, y), Offset(long ? 110 : 52, y), p);
+      c.drawLine(Offset(headWidth - (long ? 110.0 : 52.0), y), Offset(headWidth.toDouble(), y), p);
+      if (long && mm > 0 && mm < lengthMm) {
         final tp = TextPainter(
-          text: TextSpan(text: '$mm', style: const TextStyle(color: Colors.black, fontSize: 26, fontWeight: FontWeight.w700)),
+          text: TextSpan(text: '${mm}mm', style: const TextStyle(color: Colors.black, fontSize: 22, fontWeight: FontWeight.w700)),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(c, Offset((headWidth - tp.width) / 2, y - tp.height / 2));
       }
     }
+    final top = TextPainter(
+      text: const TextSpan(
+        text: 'TEAR AT BLADE',
+        style: TextStyle(color: Colors.black, fontSize: 18, fontWeight: FontWeight.w800),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    top.paint(c, Offset((headWidth - top.width) / 2, 6));
   });
 }
 
